@@ -35,7 +35,7 @@ export default function AppShell() {
     <div className="flex min-h-screen">
       <aside className="hidden w-60 shrink-0 flex-col bg-navy-950 text-white md:flex">
         <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-700 font-bold">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-brand-700 to-teal-500 font-bold shadow-lg shadow-brand-700/30">
             M
           </div>
           <div>
@@ -90,7 +90,16 @@ export default function AppShell() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1">
+      <main className="min-w-0 flex-1 pb-20 md:pb-0">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur md:hidden">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 font-bold text-white">
+            M
+          </div>
+          <p className="font-semibold">MaintainIQ</p>
+          <span className="ml-auto rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
+            {user?.role}
+          </span>
+        </header>
         <motion.div
           key={location.pathname}
           initial={{ opacity: 0, y: 6 }}
@@ -100,6 +109,26 @@ export default function AppShell() {
           <Outlet />
         </motion.div>
       </main>
+
+      {/* Mobile bottom navigation */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-navy-950 px-1 py-1.5 md:hidden">
+        {NAV.filter((item) => !item.adminOnly || user?.role === 'ADMIN').map(
+          ({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `flex flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium transition ${
+                  isActive ? 'bg-brand-700 text-white' : 'text-white/60'
+                }`
+              }
+            >
+              <Icon size={19} />
+              {label.replace('Dashboard', 'Home').replace('My Work', 'Work')}
+            </NavLink>
+          ),
+        )}
+      </nav>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils.js';
@@ -17,7 +18,7 @@ export function Dialog({ open, onOpenChange, children }) {
 export function DialogContent({ className, children }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-navy-950/50" />
+      <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-navy-950/50 backdrop-blur-[2px]" />
       <DialogPrimitive.Content
         className={cn(
           'animate-zoom-in fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-xl',
@@ -57,6 +58,18 @@ export function ConfirmDialog({
   loading = false,
   onConfirm,
 }) {
+  const [busy, setBusy] = useState(false);
+  const handleConfirm = async () => {
+    setBusy(true);
+    try {
+      await onConfirm();
+      onOpenChange(false);
+    } catch {
+      // Caller surfaces the error (toast); keep dialog open to retry.
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -68,8 +81,8 @@ export function ConfirmDialog({
           </Button>
           <Button
             variant={danger ? 'danger' : 'primary'}
-            loading={loading}
-            onClick={onConfirm}
+            loading={loading || busy}
+            onClick={handleConfirm}
           >
             {confirmLabel}
           </Button>
@@ -84,7 +97,7 @@ export function Sheet({ open, onOpenChange, title, description, children }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-navy-950/50" />
+        <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-navy-950/50 backdrop-blur-[2px]" />
         <DialogPrimitive.Content className="animate-slide-in-right fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border bg-card shadow-xl">
           <div className="flex items-start justify-between border-b border-border px-5 py-4">
             <div>

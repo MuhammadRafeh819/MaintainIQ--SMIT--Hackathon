@@ -38,3 +38,37 @@ body {
 .animate-fade-in { animation: miq-fade-in 160ms ease-out }
 .animate-zoom-in { animation: miq-zoom-in 180ms ease-out }
 .animate-slide-in-right { animation: miq-slide-in-right 220ms cubic-bezier(.32,.72,0,1) }
+
+/* ---- Smoothness pass: match the approved prototype feel ---- */
+html { scroll-behavior: smooth; }
+::selection { background: #0f766e; color: #fff; }
+
+/* Soft elevation on cards (prototype had gentle shadows, not flat) */
+.rounded-xl.border-border.bg-card,
+.rounded-2xl.border-border.bg-card {
+  box-shadow: 0 1px 2px rgb(11 18 32 / 0.04), 0 4px 16px -8px rgb(11 18 32 / 0.08);
+}
+
+/* Buttons feel responsive */
+button:not(:disabled) { cursor: pointer; }
+button:not(:disabled):active { transform: translateY(0.5px) scale(0.99); }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+/* Slim scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+
+/* Radix exit animations */
+@keyframes miq-fade-out { from { opacity: 1 } to { opacity: 0 } }
+@keyframes miq-zoom-out { from { opacity: 1; transform: translate(-50%,-50%) scale(1) } to { opacity: 0; transform: translate(-50%,-50%) scale(.96) } }
+@keyframes miq-slide-out-right { from { transform: translateX(0) } to { transform: translateX(100%) } }
+[data-state='closed'].animate-fade-in { animation: miq-fade-out 140ms ease-in; }
+[data-state='closed'].animate-zoom-in { animation: miq-zoom-out 140ms ease-in; }
+[data-state='closed'].animate-slide-in-right { animation: miq-slide-out-right 180ms ease-in; }

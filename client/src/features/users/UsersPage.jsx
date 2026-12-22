@@ -168,7 +168,11 @@ export default function UsersPage() {
 
   const updateUser = useMutation({
     mutationFn: ({ id, data }) => api.patch(`/users/${id}`, data),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      toast.success('User updated');
+      setDeactivateTarget(null);
+    },
     onError,
   });
   const revokeInvite = useMutation({
@@ -358,7 +362,10 @@ export default function UsersPage() {
         danger
         loading={updateUser.isPending}
         onConfirm={() =>
-          updateUser.mutate({ id: deactivateTarget.id, data: { isActive: false } })
+          updateUser.mutateAsync({
+            id: deactivateTarget.id,
+            data: { isActive: false },
+          })
         }
       />
       {inviteOpen && <InviteDrawer onClose={() => setInviteOpen(false)} />}

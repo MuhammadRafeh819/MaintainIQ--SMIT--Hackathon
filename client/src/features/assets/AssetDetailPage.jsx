@@ -273,7 +273,7 @@ export default function AssetDetailPage() {
         confirmLabel="Retire asset"
         danger
         loading={retire.isPending}
-        onConfirm={() => retire.mutate()}
+        onConfirm={() => retire.mutateAsync()}
       />
     </div>
   );
