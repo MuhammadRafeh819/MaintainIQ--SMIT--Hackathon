@@ -33,7 +33,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="hidden w-60 shrink-0 flex-col bg-navy-950 text-white md:flex">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col overflow-y-auto bg-navy-950 text-white md:flex">
         <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-brand-700 to-teal-500 font-bold shadow-lg shadow-brand-700/30">
             M
@@ -90,7 +90,7 @@ export default function AppShell() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 pb-20 md:pb-0">
+      <main className="min-w-0 flex-1 pb-20 md:pb-0 md:pl-60">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur md:hidden">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 font-bold text-white">
             M

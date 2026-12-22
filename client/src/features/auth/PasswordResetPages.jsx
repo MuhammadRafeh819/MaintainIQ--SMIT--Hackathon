@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CheckCircle2, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
+import { PasswordInput } from '../../components/ui/password-input.jsx';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
@@ -131,8 +132,7 @@ export function ResetPasswordPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-4">
         <div>
           <label className="text-sm font-medium">New password</label>
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             className={inputCls}
             {...register('password')}
@@ -143,8 +143,7 @@ export function ResetPasswordPage() {
         </div>
         <div>
           <label className="text-sm font-medium">Confirm password</label>
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             className={inputCls}
             {...register('confirmPassword')}

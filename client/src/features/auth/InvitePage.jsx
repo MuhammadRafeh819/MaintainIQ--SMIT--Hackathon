@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { LoaderCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { PasswordInput } from '../../components/ui/password-input.jsx';
 
 const schema = z
   .object({
@@ -52,9 +53,8 @@ export default function InvitePage() {
             <label htmlFor="password" className="text-sm font-medium">
               Password
             </label>
-            <input
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="new-password"
               className="mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20"
               {...register('password')}
@@ -68,9 +68,8 @@ export default function InvitePage() {
             <label htmlFor="confirmPassword" className="text-sm font-medium">
               Confirm password
             </label>
-            <input
+            <PasswordInput
               id="confirmPassword"
-              type="password"
               autoComplete="new-password"
               className="mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20"
               {...register('confirmPassword')}
