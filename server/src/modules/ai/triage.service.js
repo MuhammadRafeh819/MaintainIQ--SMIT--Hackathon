@@ -109,13 +109,13 @@ async function callOpenAI(prompt) {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok) throw new Error(`OpenAI ${res.status}`);
+  if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return data.choices[0].message.content;
 }
 
 async function callGemini(prompt) {
-  const model = env.AI_MODEL || 'gemini-2.0-flash';
+  const model = env.AI_MODEL || 'gemini-3.6-flash';
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -135,7 +135,7 @@ async function callGemini(prompt) {
       signal: AbortSignal.timeout(15000),
     },
   );
-  if (!res.ok) throw new Error(`Gemini ${res.status}`);
+  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return data.candidates[0].content.parts[0].text;
 }

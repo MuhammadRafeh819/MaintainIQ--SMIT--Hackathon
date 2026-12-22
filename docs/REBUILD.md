@@ -159,7 +159,7 @@ Attach your own API key locally in `server/.env`:
 ```bash
 AI_PROVIDER=openai        # or: gemini
 AI_API_KEY=sk-...         # your key, never committed
-AI_MODEL=                 # optional; defaults gpt-4o-mini / gemini-2.0-flash
+AI_MODEL=                 # optional; defaults gpt-4o-mini / gemini-3.6-flash
 ```
 
 With `AI_PROVIDER=none`, no key, a provider error, or invalid AI
