@@ -28,14 +28,21 @@ const envSchema = z.object({
   SMTP_FROM: z.string().optional(),
   DATABASE_URL: z.string().url(),
   JWT_ACCESS_SECRET: z.string().min(32),
+  // Set automatically by Vercel; used to allow the deployment's own
+  // origins in CORS. Never set these by hand.
+  VERCEL_URL: z.string().optional(),
+  VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error('Invalid environment variables:');
-  console.error(parsed.error.flatten().fieldErrors);
-  process.exit(1);
+  // Throw instead of process.exit: in a serverless function exit()
+  // produces an opaque crash, a throw lands in the function logs
+  // with the actual field names.
+  throw new Error(
+    `Invalid environment variables: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`,
+  );
 }
 
 export const env = parsed.data;

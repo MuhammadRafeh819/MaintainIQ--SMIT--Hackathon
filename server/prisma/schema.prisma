@@ -6,6 +6,9 @@
 
 generator client {
   provider = "prisma-client-js"
+  // "native" for local dev; rhel-openssl-3.0.x is the Vercel
+  // serverless runtime — without it the function crashes on cold start.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
