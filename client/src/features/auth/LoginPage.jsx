@@ -137,13 +137,6 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          {import.meta.env.DEV && (
-            <div className="mt-6 rounded-lg border border-dashed border-border bg-card px-4 py-3 font-mono text-xs text-muted">
-              <p className="font-sans font-semibold text-ink">Demo accounts (dev)</p>
-              <p className="mt-1">admin@maintainiq.local / Admin@12345</p>
-              <p>tech@maintainiq.local / Tech@12345</p>
-            </div>
-          )}
         </div>
       </div>
     </div>
