@@ -8,7 +8,15 @@ import { ApiError } from '../utils/ApiError.js';
 const serverDir = path.dirname(
   path.dirname(path.dirname(fileURLToPath(import.meta.url))),
 );
-export const uploadsDir = path.join(serverDir, 'uploads');
+// Serverless filesystems (Vercel) are read-only except /tmp, and /tmp
+// is wiped between cold starts — evidence photos there are ephemeral.
+// UPLOAD_DIR overrides everywhere (point it at a mounted volume on a
+// long-lived host). Local dev keeps server/uploads.
+export const uploadsDir =
+  process.env.UPLOAD_DIR ||
+  (process.env.VERCEL
+    ? '/tmp/maintainiq-uploads'
+    : path.join(serverDir, 'uploads'));
 mkdirSync(path.join(uploadsDir, 'issues'), { recursive: true });
 
 const ALLOWED = {

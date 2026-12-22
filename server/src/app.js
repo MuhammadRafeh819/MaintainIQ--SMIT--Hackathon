@@ -34,7 +34,24 @@ app.use((req, res, next) => {
 
 // Only our own frontend may call this API from a browser.
 // credentials:true lets the httpOnly refresh cookie travel.
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+// On Vercel the frontend and API share one origin (same-origin calls
+// skip CORS entirely); CLIENT_URL plus Vercel's own deployment URLs
+// are allowed so preview deployments and reset-link origins work too.
+const allowedOrigins = new Set(
+  [
+    env.CLIENT_URL,
+    env.VERCEL_URL && `https://${env.VERCEL_URL}`,
+    env.VERCEL_PROJECT_PRODUCTION_URL &&
+      `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`,
+  ].filter(Boolean),
+);
+app.use(
+  cors({
+    origin: (origin, callback) =>
+      callback(null, !origin || allowedOrigins.has(origin)),
+    credentials: true,
+  }),
+);
 app.use(express.json());
 app.use(cookieParser());
 // Evidence photos (dev: local disk; deploy: object storage).
