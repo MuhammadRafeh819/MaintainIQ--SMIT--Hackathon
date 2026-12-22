@@ -1,0 +1,160 @@
+import { prisma } from '../../lib/prisma.js';
+import { OPEN_ISSUE_STATUSES } from '../issues/issues.constants.js';
+
+const groupCount = (rows, key) =>
+  Object.fromEntries(rows.map((row) => [row[key], row._count._all]));
+
+export async function getSummary(user) {
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const in7Days = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const since14Days = new Date(today.getTime() - 13 * 24 * 60 * 60 * 1000);
+
+  const [
+    assetStatusRows,
+    issueStatusRows,
+    issuePriorityRows,
+    issueCategoryRows,
+    criticalUnassigned,
+    overdueAssets,
+    dueSoonCount,
+    recentActivity,
+    recentIssues,
+    myOpenCount,
+    recentIssueDates,
+    maintenanceCost,
+    resolvedIssues,
+  ] = await Promise.all([
+    prisma.asset.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.issue.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.issue.groupBy({
+      by: ['priority'],
+      where: { status: { in: OPEN_ISSUE_STATUSES } },
+      _count: { _all: true },
+    }),
+    prisma.issue.groupBy({ by: ['category'], _count: { _all: true } }),
+    prisma.issue.findMany({
+      where: {
+        status: { in: OPEN_ISSUE_STATUSES },
+        assignedToId: null,
+        priority: { in: ['HIGH', 'CRITICAL'] },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+      include: {
+        asset: { select: { id: true, code: true, name: true, location: true } },
+      },
+    }),
+    prisma.asset.findMany({
+      where: { status: { not: 'RETIRED' }, nextServiceDate: { lt: today } },
+      orderBy: { nextServiceDate: 'asc' },
+      take: 5,
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        location: true,
+        status: true,
+        nextServiceDate: true,
+      },
+    }),
+    prisma.asset.count({
+      where: {
+        status: { not: 'RETIRED' },
+        nextServiceDate: { gte: today, lte: in7Days },
+      },
+    }),
+    prisma.assetHistory.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 8,
+      include: {
+        asset: { select: { id: true, code: true, name: true } },
+      },
+    }),
+    prisma.issue.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      include: {
+        asset: { select: { id: true, code: true, name: true, location: true } },
+        assignedTo: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.issue.count({
+      where: { assignedToId: user.id, status: { in: OPEN_ISSUE_STATUSES } },
+    }),
+    prisma.issue.findMany({
+      where: { createdAt: { gte: since14Days } },
+      select: { createdAt: true },
+    }),
+    prisma.maintenanceRecord.aggregate({ _sum: { cost: true } }),
+    prisma.issue.findMany({
+      where: { resolvedAt: { not: null } },
+      select: { createdAt: true, resolvedAt: true },
+    }),
+  ]);
+
+  const assetsByStatus = groupCount(assetStatusRows, 'status');
+  const issuesByStatus = groupCount(issueStatusRows, 'status');
+  const totalAssets = Object.values(assetsByStatus).reduce((a, b) => a + b, 0);
+  const openIssues = OPEN_ISSUE_STATUSES.reduce(
+    (sum, status) => sum + (issuesByStatus[status] || 0),
+    0,
+  );
+  const unassigned = await prisma.issue.count({
+    where: { status: { in: OPEN_ISSUE_STATUSES }, assignedToId: null },
+  });
+
+  // Issues reported per day, last 14 days (analytics spark-bars).
+  const perDay = Array.from({ length: 14 }, (_, i) => {
+    const date = new Date(since14Days.getTime() + i * 24 * 60 * 60 * 1000);
+    return { date: date.toISOString().slice(0, 10), count: 0 };
+  });
+  for (const issue of recentIssueDates) {
+    const key = issue.createdAt.toISOString().slice(0, 10);
+    const bucket = perDay.find((d) => d.date === key);
+    if (bucket) bucket.count += 1;
+  }
+
+  const avgResolutionHours = resolvedIssues.length
+    ? Math.round(
+        (resolvedIssues.reduce(
+          (sum, i) => sum + (i.resolvedAt - i.createdAt),
+          0,
+        ) /
+          resolvedIssues.length /
+          3600000) *
+          10,
+      ) / 10
+    : null;
+
+  return {
+    kpis: {
+      totalAssets,
+      operational: assetsByStatus.OPERATIONAL || 0,
+      outOfService: assetsByStatus.OUT_OF_SERVICE || 0,
+      openIssues,
+      unassigned,
+      overdueService: overdueAssets.length,
+      dueSoonService: dueSoonCount,
+      myOpenIssues: myOpenCount,
+      maintenanceCostTotal: Number(maintenanceCost._sum.cost || 0),
+      avgResolutionHours,
+    },
+    assetsByStatus,
+    issuesByStatus,
+    openByPriority: groupCount(issuePriorityRows, 'priority'),
+    issuesByCategory: groupCount(issueCategoryRows, 'category'),
+    criticalUnassigned,
+    overdueAssets,
+    recentIssues,
+    recentActivity: recentActivity.map((event) => ({
+      id: event.id,
+      action: event.action,
+      details: event.details,
+      actorName: event.actorName,
+      createdAt: event.createdAt,
+      asset: event.asset,
+    })),
+    issuesPerDay: perDay,
+  };
+}

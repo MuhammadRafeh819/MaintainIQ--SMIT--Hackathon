@@ -1,0 +1,367 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Copy, LoaderCircle, MailPlus, Trash2, X } from 'lucide-react';
+import { api } from '../../lib/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { formatDate, labelize } from '../../lib/constants.js';
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Sheet,
+} from '../../components/ui/dialog.jsx';
+import { toast } from 'sonner';
+import { AppSelect } from '../../components/ui/select.jsx';
+
+const inputCls =
+  'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
+
+function InviteDrawer({ onClose }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({ name: '', email: '', role: 'TECHNICIAN' });
+  const [inviteLink, setInviteLink] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
+
+  const mutation = useMutation({
+    mutationFn: () => api.post('/auth/invite', form),
+    onSuccess: (data) => {
+      toast.success('Invite created');
+      setInviteLink(`${window.location.origin}${data.invitePath}`);
+      queryClient.invalidateQueries({ queryKey: ['invites'] });
+    },
+    onError: (err) =>
+      setError(err.fields ? Object.values(err.fields).join(' ') : err.message),
+  });
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={'Invite User'}
+    >
+        <div className="space-y-4">
+          {!inviteLink ? (
+            <>
+              <p className="text-sm text-muted">
+                Accounts are invite-only. The person sets their own password
+                from the link — nobody chooses their own role.
+              </p>
+              <div>
+                <label className="text-sm font-medium">Full name</label>
+                <input
+                  className={inputCls}
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Ahmed Raza"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">Email</label>
+                <input
+                  type="email"
+                  className={inputCls}
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="ahmed@example.com"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">Role</label>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {['TECHNICIAN', 'ADMIN'].map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => setForm({ ...form, role })}
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition ${
+                        form.role === role
+                          ? 'border-brand-700 bg-brand-700 text-white'
+                          : 'border-border hover:border-brand-700'
+                      }`}
+                    >
+                      {labelize(role)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {error && (
+                <p className="rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-danger">
+                  {error}
+                </p>
+              )}
+              <button
+                onClick={() => mutation.mutate()}
+                disabled={mutation.isPending || !form.name || !form.email}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:opacity-60"
+              >
+                {mutation.isPending && (
+                  <LoaderCircle size={16} className="animate-spin" />
+                )}
+                Create Invite Link
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted">
+                Share this link with {form.name}. It expires in 7 days and
+                works once. It will not be shown again.
+              </p>
+              <p className="rounded-lg bg-surface px-3.5 py-3 font-mono text-xs break-all">
+                {inviteLink}
+              </p>
+              <button
+                onClick={async () => {
+                  await navigator.clipboard.writeText(inviteLink).catch(() => {});
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800"
+              >
+                {copied ? <Check size={16} /> : <Copy size={16} />}
+                {copied ? 'Copied' : 'Copy Invite Link'}
+              </button>
+              <button
+                onClick={onClose}
+                className="w-full rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition hover:bg-surface"
+              >
+                Done
+              </button>
+            </>
+          )}
+        </div>
+    </Sheet>
+  );
+}
+
+export default function UsersPage() {
+  const { user: me } = useAuth();
+  const queryClient = useQueryClient();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [resetLink, setResetLink] = useState(null);
+  const resetLinkMutation = useMutation({
+    mutationFn: (id) => api.post(`/auth/users/${id}/reset-link`),
+    onSuccess: (data) =>
+      setResetLink(`${window.location.origin}${data.resetPath}`),
+    onError: (err) => toast.error(err.message),
+  });
+  const [actionError, setActionError] = useState('');
+
+  const usersQuery = useQuery({
+    queryKey: ['users'],
+    queryFn: () => api.get('/users'),
+  });
+  const invitesQuery = useQuery({
+    queryKey: ['invites'],
+    queryFn: () => api.get('/auth/invites'),
+  });
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['users'] });
+    queryClient.invalidateQueries({ queryKey: ['technicians'] });
+    setActionError('');
+  };
+  const onError = (err) => setActionError(err.message);
+
+  const updateUser = useMutation({
+    mutationFn: ({ id, data }) => api.patch(`/users/${id}`, data),
+    onSuccess: invalidate,
+    onError,
+  });
+  const revokeInvite = useMutation({
+    mutationFn: (id) => api.delete(`/auth/invites/${id}`),
+    onSuccess: () => { toast.success('Invite revoked'); queryClient.invalidateQueries({ queryKey: ['invites'] }); },
+    onError,
+  });
+
+  const users = usersQuery.data?.users || [];
+  const invites = invitesQuery.data?.invites || [];
+
+  return (
+    <div className="mx-auto max-w-6xl px-6 py-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Users</h1>
+          <p className="mt-1 text-sm text-muted">
+            Invite-only accounts. Deactivating a user revokes their sessions
+            immediately.
+          </p>
+        </div>
+        <button
+          onClick={() => setInviteOpen(true)}
+          className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
+        >
+          <MailPlus size={16} /> Invite User
+        </button>
+      </div>
+
+      {actionError && (
+        <p className="mt-4 rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-danger">
+          {actionError}
+        </p>
+      )}
+
+      <div className="mt-6 overflow-hidden rounded-xl border border-border bg-card">
+        <div className="border-b border-border px-5 py-3.5">
+          <h2 className="font-semibold">Team ({users.length})</h2>
+        </div>
+        {usersQuery.isPending && (
+          <div className="space-y-3 px-5 py-6">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-10 animate-pulse rounded-lg bg-surface" />
+            ))}
+          </div>
+        )}
+        <div className="divide-y divide-border/60">
+          {users.map((user) => {
+            const initials = user.name
+              .split(' ')
+              .map((p) => p[0])
+              .slice(0, 2)
+              .join('')
+              .toUpperCase();
+            const isMe = user.id === me?.id;
+            return (
+              <div
+                key={user.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-navy-950 text-xs font-bold text-white">
+                    {initials}
+                  </span>
+                  <div>
+                    <p className="font-medium">
+                      {user.name}
+                      {isMe && (
+                        <span className="ml-2 text-xs text-muted">(you)</span>
+                      )}
+                      {!user.isActive && (
+                        <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">
+                          Deactivated
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-sm text-muted">
+                      {user.email} · Joined {formatDate(user.createdAt)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <AppSelect
+                    className="w-auto py-2"
+                    value={user.role}
+                    disabled={isMe || updateUser.isPending}
+                    onValueChange={(v) =>
+                      updateUser.mutate({ id: user.id, data: { role: v } })
+                    }
+                    options={[
+                      { value: 'TECHNICIAN', label: 'Technician' },
+                      { value: 'ADMIN', label: 'Admin' },
+                    ]}
+                  />
+                  <button
+                    onClick={() => resetLinkMutation.mutate(user.id)}
+                    disabled={resetLinkMutation.isPending}
+                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700 disabled:opacity-60"
+                  >
+                    Reset link
+                  </button>
+                  {!isMe &&
+                    (user.isActive ? (
+                      <button
+                        onClick={() => setDeactivateTarget(user)}
+                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-red-300 hover:text-danger"
+                      >
+                        Deactivate
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() =>
+                          updateUser.mutate({
+                            id: user.id,
+                            data: { isActive: true },
+                          })
+                        }
+                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
+                      >
+                        Reactivate
+                      </button>
+                    ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {invites.length > 0 && (
+        <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
+          <div className="border-b border-border px-5 py-3.5">
+            <h2 className="font-semibold">Pending Invites ({invites.length})</h2>
+          </div>
+          <div className="divide-y divide-border/60">
+            {invites.map((invite) => (
+              <div
+                key={invite.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+              >
+                <div>
+                  <p className="font-medium">{invite.name}</p>
+                  <p className="text-sm text-muted">
+                    {invite.email} · {labelize(invite.role)} · Expires{' '}
+                    {formatDate(invite.expiresAt)}
+                  </p>
+                </div>
+                <button
+                  onClick={() => revokeInvite.mutate(invite.id)}
+                  className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-red-300 hover:text-danger"
+                >
+                  <Trash2 size={14} /> Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <Dialog open={!!resetLink} onOpenChange={(open) => !open && setResetLink(null)}>
+        <DialogContent>
+          <DialogTitle>Password reset link</DialogTitle>
+          <DialogDescription>
+            Share this with the user. It works once, expires in 1 hour, and
+            signing in everywhere else ends after the reset.
+          </DialogDescription>
+          <p className="mt-4 rounded-lg bg-surface px-3.5 py-3 font-mono text-xs break-all">
+            {resetLink}
+          </p>
+          <button
+            onClick={async () => {
+              await navigator.clipboard.writeText(resetLink).catch(() => {});
+              toast.success('Reset link copied');
+            }}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
+          >
+            <Copy size={15} /> Copy reset link
+          </button>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={!!deactivateTarget}
+        onOpenChange={(open) => !open && setDeactivateTarget(null)}
+        title={`Deactivate ${deactivateTarget?.name}?`}
+        description="Their sessions end immediately and they cannot log in until reactivated."
+        confirmLabel="Deactivate"
+        danger
+        loading={updateUser.isPending}
+        onConfirm={() =>
+          updateUser.mutate({ id: deactivateTarget.id, data: { isActive: false } })
+        }
+      />
+      {inviteOpen && <InviteDrawer onClose={() => setInviteOpen(false)} />}
+    </div>
+  );
+}

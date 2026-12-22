@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* MaintainIQ design tokens (approved Phase 0 design)
+   Light operations UI + deep-navy sidebar + teal primary.
+   Amber/red are reserved for risk only. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-surface: #f7f8fa;
+  --color-card: #ffffff;
+  --color-border: #e5e7eb;
+  --color-ink: #111827;
+  --color-muted: #6b7280;
+
+  --color-navy-950: #0b1220;
+  --color-navy-900: #111c30;
+  --color-navy-800: #1b2a45;
+
+  --color-brand-700: #0f766e;
+  --color-brand-800: #115e59;
+  --color-brand-50: #f0fdfa;
+
+  --color-info: #2563eb;
+  --color-success: #059669;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+}
+
+body {
+  @apply bg-surface font-sans text-ink antialiased;
+}
+
+/* shadcn-style component animations (Radix data-state driven) */
+@keyframes miq-fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes miq-zoom-in { from { opacity: 0; transform: scale(.96) } to { opacity: 1; transform: scale(1) } }
+@keyframes miq-slide-in-right { from { transform: translateX(100%) } to { transform: translateX(0) } }
+.animate-fade-in { animation: miq-fade-in 160ms ease-out }
+.animate-zoom-in { animation: miq-zoom-in 180ms ease-out }
+.animate-slide-in-right { animation: miq-slide-in-right 220ms cubic-bezier(.32,.72,0,1) }
