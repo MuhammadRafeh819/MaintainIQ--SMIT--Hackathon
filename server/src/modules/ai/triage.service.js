@@ -114,8 +114,7 @@ async function callOpenAI(prompt) {
   return data.choices[0].message.content;
 }
 
-async function callGemini(prompt) {
-  const model = env.AI_MODEL || 'gemini-3.6-flash';
+async function callGeminiModel(model, prompt) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -132,12 +131,40 @@ async function callGemini(prompt) {
           temperature: 0.2,
         },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     },
   );
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) {
+    const err = new Error(
+      `Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`,
+    );
+    err.status = res.status;
+    throw err;
+  }
   const data = await res.json();
   return data.candidates[0].content.parts[0].text;
+}
+
+async function callGemini(prompt) {
+  const primary = env.AI_MODEL || 'gemini-3.6-flash';
+  // Flash models return 503 under high demand; retry once, then fall
+  // back to the lite model before giving up to rule-based triage.
+  const models = [...new Set([primary, 'gemini-3.1-flash-lite'])];
+  let lastErr;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await callGeminiModel(model, prompt);
+      } catch (err) {
+        lastErr = err;
+        if (err.status !== 503 && err.status !== 429) throw err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+    }
+  }
+  throw lastErr;
 }
 
 export async function triageIssue(input) {
