@@ -1,146 +1,106 @@
 # MaintainIQ
 
-MaintainIQ is a modern maintenance operations platform designed to help organizations manage physical assets, track maintenance issues, and enable fast public reporting through QR-enabled asset links. The product combines a secure internal dashboard with a lightweight public-facing experience so facilities teams can move from issue detection to resolution more efficiently.
+**Scan. Report. Diagnose. Maintain.**
 
-Live demo: https://smit-hackathon-fee0db.netlify.app/#
+AI-powered QR maintenance and asset-history platform. Admins register
+assets and print QR labels; anyone can scan a label and report a
+problem in under a minute — no account needed. AI triages the report
+(category, priority, possible causes, safety warnings), a human
+reviews and assigns a technician, and every step lands in the asset's
+permanent history with a preventive-service schedule on top.
 
-## Overview
+> Rebuilt from the SMIT hackathon version (vanilla JS + Supabase) into
+> React + own Express API + own PostgreSQL database, phase by phase.
+> See [docs/REBUILD.md](docs/REBUILD.md) for the full build log.
 
-MaintainIQ brings together three core workflows:
+## Demo accounts (local seed)
 
-- Asset management for registering, categorizing, and monitoring equipment
-- Issue tracking for logging, prioritizing, and resolving maintenance problems
-- Public QR-based reporting so anyone can report an issue directly from an asset label or shared link
+| Role       | Email                    | Password      |
+| ---------- | ------------------------ | ------------- |
+| Admin      | `admin@maintainiq.local` | `Admin@12345` |
+| Technician | `tech@maintainiq.local`  | `Tech@12345`  |
 
-The application is built as a client-side web app with Supabase for authentication, database storage, and role-based access control.
+## Features
 
-## Key Features
+- **Assets + QR** — registry with search/filter/sort, auto asset codes,
+  immutable public QR links, bulk label sheet, retire-not-delete
+- **Public reporting** — 4-step wizard, evidence photos, duplicate
+  detection, tracking number + public tracking page, rate-limited
+- **AI Issue Triage** — server-side structured triage (OpenAI/Gemini)
+  validated with Zod, editable by the reporter, human decision stays
+  authoritative; rule-based fallback when no key is configured
+- **Issues workflow** — API-enforced status transitions, assignment,
+  technician ownership (own issues only), resolution notes, asset
+  status auto-sync, full timeline
+- **Maintenance + history** — preventive/corrective records, parts and
+  cost, auto next-service date (+90 days), overdue/due-soon schedule,
+  append-only asset history
+- **Dashboard + users** — action-first KPIs, needs-attention lists,
+  14-day trend chart, invite-only accounts, role management,
+  deactivation revokes sessions instantly
+- **Password reset** — self-service forgot-password with generic response (no account enumeration), 1-hour single-use hashed tokens, optional SMTP email, admin-generated reset links when SMTP is off, all sessions revoked on reset
+- **Security** — bcrypt password hashing, 15-minute JWT access tokens
+  in memory, rotating httpOnly refresh cookies with reuse detection,
+  backend-enforced authorization on every route, Zod validation
+  everywhere, Helmet headers, rate limiting, public pages never expose
+  serial numbers, notes, or reporter contact
 
-- Secure sign-in and registration for administrators and technicians
-- Central dashboard with asset and issue health metrics
-- Asset registry with filtering, search, status tracking, and service scheduling
-- Issue management workflow with priority, category, and status tracking
-- Public asset page for anonymous issue reporting via QR or direct link
-- Structured event history for audit-friendly maintenance tracking
+## Tech stack
 
-## Tech Stack
+| Layer    | Tech |
+| -------- | ---- |
+| Frontend | React 19, Vite, React Router, Tailwind CSS v4, shadcn/ui (Radix), TanStack Query, React Hook Form + Zod, Sonner, Recharts, Motion, Lucide |
+| Backend  | Node.js, Express, Prisma, PostgreSQL, JWT, bcryptjs, Multer, Helmet, Pino |
+| AI       | OpenAI / Gemini (server-side, structured JSON + Zod), rule-based fallback |
 
-- Frontend: HTML, CSS, JavaScript
-- Backend / Data: Supabase
-- Authentication: Supabase Auth
-- Database features: PostgreSQL tables, Row-Level Security, triggers, and views
-- Deployment: Static hosting (Netlify-compatible)
+## Run locally
 
-## Project Structure
+Prerequisites: Node 20+, a PostgreSQL database (local or Neon).
+
+```bash
+npm install
+
+# server/.env  (copy from server/.env.example)
+#   DATABASE_URL=postgresql://...
+#   JWT_ACCESS_SECRET=<long random string, min 32 chars>
+#   AI_PROVIDER=openai|gemini|none   (optional)
+#   AI_API_KEY=...                    (your own key, optional)
+
+npm run db:migrate --workspace=server   # apply migrations
+npm run db:seed    --workspace=server   # demo users + assets
+npm run dev                             # API :5000 + client :5173
+```
+
+Open http://localhost:5173 and log in with the demo admin account.
+Scan-flow test: open any asset, open its public page, report an
+issue, then watch it appear in the Issues queue with AI triage.
+
+## API overview
+
+Base: `/api/v1` · Auth: `Authorization: Bearer <accessToken>` ·
+Errors: `{ error: { code, message, fields? } }`
+
+| Area        | Endpoints |
+| ----------- | --------- |
+| Health      | `GET /health` |
+| Auth        | `POST /auth/login` `POST /auth/refresh` `POST /auth/logout` `GET /auth/me` `POST /auth/invite` `GET /auth/invites` `DELETE /auth/invites/:id` `POST /auth/accept-invite` `POST /auth/forgot-password` `POST /auth/reset-password` `POST /auth/users/:id/reset-link` (admin) |
+| Users       | `GET /users` `GET /users/technicians` `PATCH /users/:id` (admin) |
+| Assets      | `GET /assets` `POST /assets` `GET /assets/:id` `PATCH /assets/:id` `POST /assets/:id/retire` `GET /assets/:id/history` |
+| Public      | `GET /public/assets/:publicId` `POST /public/assets/:publicId/triage` `POST /public/assets/:publicId/issues` `GET /public/track/:issueNumber` |
+| Issues      | `GET /issues` `GET /issues/my-work` `GET /issues/:id` `PATCH /issues/:id` `PATCH /issues/:id/assign` `POST /issues/:id/transition` `POST /issues/:id/ai-triage` |
+| Maintenance | `POST /maintenance` `GET /maintenance` `GET /maintenance/schedule` |
+| Dashboard   | `GET /dashboard/summary` |
+
+## Project structure
 
 ```text
-maintainiq/
-├── index.html
-├── public-asset.html
-├── css/
-├── js/
-│   ├── auth.js
-│   ├── assets.js
-│   ├── dashboard.js
-│   ├── issues.js
-│   ├── public-page.js
-│   ├── router.js
-│   ├── config.js
-│   ├── utils.js
-│   └── secret.js-exp
-├── schema.sql
-└── README.md
+client/   React app (features/, components/ui = shadcn-style, lib/)
+server/   Express API (modules/<feature>/ routes+service+schema, prisma/)
+docs/     REBUILD.md build log, DEPLOY.md deployment guide
 ```
-
-## How It Works
-
-### Internal Operations Portal
-Authenticated users can:
-
-- view a maintenance dashboard
-- manage assets and service schedules
-- create and track issues
-- assign work and monitor issue progress
-
-### Public Reporting Flow
-A public asset page can be shared or linked to a QR code. Visitors can:
-
-- view safe asset information
-- report a maintenance issue without needing to log in
-
-## Local Setup
-
-### 1. Clone the repository
-
-```bash
-git clone <repository-url>
-cd maintainiq
-```
-
-### 2. Add your Supabase credentials
-Create a file named `js/secret.js` using the provided template:
-
-```bash
-cp js/secret.js-exp js/secret.js
-```
-
-Then update the file with your actual Supabase values:
-
-```js
-const SUPABASE_URL = 'your-supabase-url';
-const SUPABASE_ANON_KEY = 'your-supabase-anon-key';
-```
-
-### 3. Run the app locally
-This project is a static web app, so it must be served from a local web server rather than opened directly as a file.
-
-Using Python:
-
-```bash
-python -m http.server 8080
-```
-
-Then open:
-
-```text
-http://localhost:8080/
-```
-
-### 4. Set up the database schema
-In your Supabase project:
-
-1. Open the SQL Editor
-2. Create a new query
-3. Paste the contents of `schema.sql`
-4. Run the script
-
-This creates the tables, policies, views, triggers, and helper functions required by the app.
 
 ## Deployment
 
-MaintainIQ can be deployed as a static site on platforms such as Netlify, Vercel, or any basic static hosting provider.
-
-Deployment notes:
-
-- Upload the project root as the published site
-- Ensure `js/secret.js` is present with production Supabase credentials
-- No build step is required for this project
-
-## Usage Notes
-
-- Administrators can create and edit assets
-- Technicians can work with assigned maintenance records and issue updates
-- The public page is intentionally limited to safe asset data to preserve privacy and reduce exposure of internal details
-
-## Future Enhancements
-
-Potential improvements for the next version include:
-
-- role-based workflow automation for technicians and managers
-- notification emails or Slack updates for critical issues
-- QR code generation and printing directly from the asset UI
-- analytics and reporting dashboards for maintenance trends
-
-## Conclusion
-
-MaintainIQ demonstrates a practical, real-world solution for maintenance operations management. It combines usability, role-based access, and public issue reporting into a single polished web application suitable for portfolio presentation and internship-level project discussion.
+See [docs/DEPLOY.md](docs/DEPLOY.md) — Neon (Postgres) + Render/Railway
+(API) + Vercel/Netlify (frontend), with the exact env vars, including
+`COOKIE_SAME_SITE=none` for cross-domain refresh cookies.

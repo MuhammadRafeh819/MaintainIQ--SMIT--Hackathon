@@ -1,0 +1,42 @@
+export const ISSUE_CATEGORIES = [
+  'Not Working',
+  'Noise / Vibration',
+  'Leakage',
+  'Electrical',
+  'Damage',
+  'Cleaning',
+  'Safety Hazard',
+  'Other',
+];
+
+export const ISSUE_STATUSES = [
+  'REPORTED',
+  'ASSIGNED',
+  'INSPECTION_STARTED',
+  'MAINTENANCE_IN_PROGRESS',
+  'WAITING_FOR_PARTS',
+  'RESOLVED',
+  'CLOSED',
+  'REOPENED',
+];
+
+export const OPEN_ISSUE_STATUSES = [
+  'REPORTED',
+  'ASSIGNED',
+  'INSPECTION_STARTED',
+  'MAINTENANCE_IN_PROGRESS',
+  'WAITING_FOR_PARTS',
+  'REOPENED',
+];
+
+// Controlled transitions (Phase 5 enforces these in the workflow API).
+export const ISSUE_TRANSITIONS = {
+  REPORTED: ['ASSIGNED', 'CLOSED'],
+  ASSIGNED: ['INSPECTION_STARTED', 'REPORTED'],
+  INSPECTION_STARTED: ['MAINTENANCE_IN_PROGRESS', 'WAITING_FOR_PARTS', 'RESOLVED'],
+  MAINTENANCE_IN_PROGRESS: ['WAITING_FOR_PARTS', 'RESOLVED'],
+  WAITING_FOR_PARTS: ['MAINTENANCE_IN_PROGRESS', 'RESOLVED'],
+  RESOLVED: ['CLOSED', 'REOPENED'],
+  CLOSED: ['REOPENED'],
+  REOPENED: ['ASSIGNED', 'INSPECTION_STARTED'],
+};

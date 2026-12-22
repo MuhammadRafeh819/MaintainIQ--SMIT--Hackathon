@@ -1,0 +1,182 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LogOut } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '../../lib/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
+import { pluralize } from '../../lib/constants.js';
+
+const inputCls =
+  'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
+
+export default function ProfilePage() {
+  const { user, logout, refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+
+  const summary = useQuery({
+    queryKey: ['my-summary'],
+    queryFn: () => api.get('/auth/me/summary'),
+  });
+
+  useEffect(() => {
+    if (user) {
+      setName(user.name);
+      setPhone(user.phone || '');
+    }
+  }, [user]);
+
+  const save = useMutation({
+    mutationFn: (data) => api.patch('/auth/me', data),
+    onSuccess: async () => {
+      toast.success('Profile saved');
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      if (refreshUser) await refreshUser();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  if (!user) return null;
+  const initials = user.name
+    .split(' ')
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+  const stats = summary.data?.summary;
+
+  return (
+    <div className="mx-auto max-w-6xl px-6 py-8">
+      <h1 className="text-2xl font-bold">My profile</h1>
+      <p className="mt-1 text-sm text-muted">
+        {user.name} · {user.role === 'ADMIN' ? 'Admin' : 'Technician'}
+        {user.speciality ? ` (${user.speciality})` : ''}
+      </p>
+
+      <div className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+        <section className="rounded-xl border border-border bg-card p-5">
+          <div className="flex items-center gap-4">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-navy-950 text-lg font-bold text-white">
+              {initials}
+            </span>
+            <div>
+              <p className="text-lg font-semibold">{user.name}</p>
+              <p className="text-sm text-muted">
+                {user.role === 'ADMIN' ? 'Admin' : 'Technician'}
+                {user.speciality ? ` · ${user.speciality}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 space-y-4">
+            <FloatingInput
+              label="Full name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <div>
+              <label className="text-sm font-medium">Work email</label>
+              <input className={`${inputCls} bg-surface text-muted`} value={user.email} disabled />
+              <p className="mt-1 text-xs text-muted">
+                Email changes go through admin.
+              </p>
+            </div>
+            <FloatingInput
+              label="Phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <div>
+              <label className="text-sm font-medium">Role</label>
+              <input
+                className={`${inputCls} bg-surface text-muted`}
+                value={user.role === 'ADMIN' ? 'Admin' : 'Technician'}
+                disabled
+              />
+              <p className="mt-1 text-xs text-muted">
+                Set by admin invite — not self-editable.
+              </p>
+            </div>
+            <Button
+              loading={save.isPending}
+              loadingLabel="Saving…"
+              disabled={name.trim().length < 2}
+              className="px-5"
+              onClick={() => save.mutate({ name, phone: phone || null })}
+            >
+              Save profile
+            </Button>
+          </div>
+        </section>
+
+        <div className="space-y-4">
+          <section className="rounded-xl border border-border bg-card p-5">
+            <h2 className="font-semibold">My work summary</h2>
+            <div className="mt-4 grid grid-cols-2 gap-4">
+              {[
+                { label: 'Open jobs', value: stats?.openJobs ?? '—' },
+                { label: 'Resolved (90 days)', value: stats?.resolved90 ?? '—' },
+                {
+                  label: 'Avg. resolution',
+                  value:
+                    stats?.avgResolutionDays !== null &&
+                    stats?.avgResolutionDays !== undefined
+                      ? pluralize(stats.avgResolutionDays, 'day')
+                      : '—',
+                },
+                {
+                  label: 'Reopen rate',
+                  value:
+                    stats?.reopenRate !== undefined
+                      ? `${stats.reopenRate}%`
+                      : '—',
+                },
+              ].map((item) => (
+                <div key={item.label}>
+                  <p className="text-sm text-muted">{item.label}</p>
+                  <p className="mt-1 text-2xl font-bold">{item.value}</p>
+                </div>
+              ))}
+            </div>
+            {user.role === 'TECHNICIAN' && (
+              <Link
+                to="/my-work"
+                className="mt-4 inline-block rounded-lg border border-border px-4 py-2 text-sm font-medium hover:border-brand-700 hover:text-brand-700"
+              >
+                Open My Work
+              </Link>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-border bg-card p-5">
+            <h2 className="font-semibold">Security</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                to="/forgot-password"
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:border-brand-700 hover:text-brand-700"
+              >
+                Change password
+              </Link>
+              <button
+                onClick={async () => {
+                  await logout();
+                  navigate('/login', { replace: true });
+                }}
+                className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:border-red-300 hover:text-danger"
+              >
+                <LogOut size={15} /> Sign out
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              Password reset ends all other sessions.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
