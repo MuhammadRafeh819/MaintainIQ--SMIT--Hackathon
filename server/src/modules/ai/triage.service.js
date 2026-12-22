@@ -131,7 +131,7 @@ async function callGeminiModel(model, prompt) {
           temperature: 0.2,
         },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(10000),
     },
   );
   if (!res.ok) {
@@ -157,7 +157,9 @@ async function callGemini(prompt) {
         return await callGeminiModel(model, prompt);
       } catch (err) {
         lastErr = err;
-        if (err.status !== 503 && err.status !== 429) throw err;
+        // Auth/bad-request errors will fail on every model; stop.
+        // 503/429/timeouts are transient: retry, then lite model.
+        if ([400, 401, 403].includes(err.status)) throw err;
         if (attempt === 0) {
           await new Promise((r) => setTimeout(r, 1200));
         }
