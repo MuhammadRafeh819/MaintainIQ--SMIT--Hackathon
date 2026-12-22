@@ -9,6 +9,7 @@ import {
   inviteSchema,
   loginSchema,
   resetPasswordSchema,
+  updateMeSchema,
 } from './auth.schema.js';
 import * as controller from './auth.controller.js';
 import * as authService from './auth.service.js';
@@ -25,6 +26,21 @@ router.post(
 router.post('/refresh', asyncHandler(controller.refresh));
 router.post('/logout', asyncHandler(controller.logout));
 router.get('/me', requireAuth, asyncHandler(controller.me));
+router.patch(
+  '/me',
+  requireAuth,
+  validate(updateMeSchema),
+  asyncHandler(async (req, res) => {
+    res.json({ user: await authService.updateMe(req.user.id, req.body) });
+  }),
+);
+router.get(
+  '/me/summary',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.json({ summary: await authService.mySummary(req.user.id) });
+  }),
+);
 
 // Invite-only onboarding: only an admin can create accounts.
 router.post(

@@ -21,6 +21,10 @@ const IssueDetailPage = lazy(() => import('./features/issues/IssueDetailPage.jsx
 const MyWorkPage = lazy(() => import('./features/issues/MyWorkPage.jsx'));
 const SchedulePage = lazy(() => import('./features/maintenance/SchedulePage.jsx'));
 const UsersPage = lazy(() => import('./features/users/UsersPage.jsx'));
+const AssetFormPage = lazy(() => import('./features/assets/AssetFormPage.jsx'));
+const AnalyticsPage = lazy(() => import('./features/analytics/AnalyticsPage.jsx'));
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage.jsx'));
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage.jsx'));
 import { useAuth } from './context/AuthContext.jsx';
 
 // Frontend guard is UX only — the API enforces auth on every request.
@@ -36,6 +40,14 @@ function ProtectedRoute() {
   }
 
   if (!user) return <Navigate to="/login" replace />;
+  return <Outlet />;
+}
+
+function AdminRoute() {
+  const { user } = useAuth();
+  if (user?.role !== 'ADMIN') {
+    return <Navigate to="/dashboard" replace />;
+  }
   return <Outlet />;
 }
 
@@ -86,6 +98,10 @@ export default function App() {
           />
           <Route path="/assets" element={<AssetsPage />} />
           <Route path="/assets/labels" element={<LabelsPage />} />
+          <Route element={<AdminRoute />}>
+            <Route path="/assets/new" element={<AssetFormPage />} />
+            <Route path="/assets/:id/edit" element={<AssetFormPage />} />
+          </Route>
           <Route path="/assets/:id" element={<AssetDetailPage />} />
           <Route path="/issues" element={<IssuesPage />} />
           <Route path="/issues/:id" element={<IssueDetailPage />} />
@@ -93,7 +109,12 @@ export default function App() {
             <Route path="/my-work" element={<MyWorkPage />} />
           </Route>
           <Route path="/schedule" element={<SchedulePage />} />
-          <Route path="/users" element={<UsersPage />} />
+          <Route element={<AdminRoute />}>
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+          <Route path="/profile" element={<ProfilePage />} />
         </Route>
       </Route>
 

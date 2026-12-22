@@ -27,6 +27,13 @@ export const safeUser = (user) => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  speciality: user.speciality ?? null,
+  phone: user.phone ?? null,
+  notificationPrefs: user.notificationPrefs ?? {
+    newJob: true,
+    critical: true,
+    serviceDue: false,
+  },
   isActive: user.isActive,
   createdAt: user.createdAt,
 });
@@ -127,7 +134,7 @@ export async function getMe(userId) {
   return safeUser(user);
 }
 
-export async function createInvite(adminId, { name, email, role }) {
+export async function createInvite(adminId, { name, email, role, speciality }) {
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) throw ApiError.conflict('A user with this email already exists');
 
@@ -144,6 +151,7 @@ export async function createInvite(adminId, { name, email, role }) {
         name,
         email,
         role,
+        speciality: speciality || null,
         tokenHash: sha256(raw),
         invitedById: adminId,
         expiresAt: daysFromNow(INVITE_DAYS),
@@ -177,6 +185,7 @@ export async function acceptInvite(token, password) {
         name: invite.name,
         email: invite.email,
         role: invite.role,
+        speciality: invite.speciality,
         passwordHash,
       },
     });
@@ -199,6 +208,7 @@ export async function listPendingInvites() {
       name: true,
       email: true,
       role: true,
+      speciality: true,
       expiresAt: true,
       createdAt: true,
     },
@@ -295,4 +305,52 @@ export async function resetPassword(token, newPassword) {
     });
   });
   return { message: 'Password updated. Please log in again.' };
+}
+
+export async function updateMe(userId, data) {
+  const user = await prisma.user.update({ where: { id: userId }, data });
+  return safeUser(user);
+}
+
+export async function mySummary(userId) {
+  const since90 = new Date(Date.now() - 90 * 86400000);
+  const [openJobs, resolved, reopened] = await Promise.all([
+    prisma.issue.count({
+      where: {
+        assignedToId: userId,
+        status: {
+          in: [
+            'REPORTED', 'ASSIGNED', 'INSPECTION_STARTED',
+            'MAINTENANCE_IN_PROGRESS', 'WAITING_FOR_PARTS', 'REOPENED',
+          ],
+        },
+      },
+    }),
+    prisma.issue.findMany({
+      where: { assignedToId: userId, resolvedAt: { gte: since90 } },
+      select: { createdAt: true, resolvedAt: true },
+    }),
+    prisma.assetHistory.count({
+      where: {
+        action: 'ISSUE_REOPENED',
+        createdAt: { gte: since90 },
+        issue: { assignedToId: userId },
+      },
+    }),
+  ]);
+  return {
+    openJobs,
+    resolved90: resolved.length,
+    avgResolutionDays: resolved.length
+      ? Math.round(
+          (resolved.reduce((sum, i) => sum + (i.resolvedAt - i.createdAt), 0) /
+            resolved.length /
+            86400000) *
+            10,
+        ) / 10
+      : null,
+    reopenRate: resolved.length
+      ? Math.round((reopened / resolved.length) * 100)
+      : 0,
+  };
 }

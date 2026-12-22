@@ -1,28 +1,51 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { MapPin, SearchX, Wrench } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Copy, MapPin, SearchX, Wrench } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 
-const STATUS_MESSAGE = {
-  REPORTED: 'Your report is received and waiting for assignment.',
-  ASSIGNED: 'A technician has been assigned to this issue.',
-  INSPECTION_STARTED: 'The technician is inspecting the asset.',
-  MAINTENANCE_IN_PROGRESS: 'Maintenance work is in progress.',
-  WAITING_FOR_PARTS: 'Work is paused while parts are arranged.',
-  RESOLVED: 'This issue has been resolved. Thank you for reporting it.',
-  CLOSED: 'This issue is closed.',
-  REOPENED: 'This issue was reopened and is being looked at again.',
+const STEPS = [
+  { key: 'reported', label: 'Reported' },
+  { key: 'assigned', label: 'Assigned' },
+  { key: 'inspection', label: 'Inspection' },
+  { key: 'repair', label: 'Repair' },
+  { key: 'resolved', label: 'Resolved' },
+];
+
+const STEP_INDEX = {
+  REPORTED: 0,
+  REOPENED: 0,
+  ASSIGNED: 1,
+  INSPECTION_STARTED: 2,
+  MAINTENANCE_IN_PROGRESS: 3,
+  WAITING_FOR_PARTS: 3,
+  RESOLVED: 4,
+  CLOSED: 4,
 };
 
 export default function TrackingPage() {
   const { issueNumber } = useParams();
+  const queryClient = useQueryClient();
+  const [copied, setCopied] = useState(false);
+  const [reason, setReason] = useState('');
 
   const query = useQuery({
     queryKey: ['track', issueNumber],
     queryFn: () => api.get(`/public/track/${issueNumber}`),
     retry: false,
+  });
+
+  const reopen = useMutation({
+    mutationFn: () =>
+      api.post(`/public/track/${issueNumber}/reopen`, { reason }),
+    onSuccess: () => {
+      toast.success('Issue reopened — team notified');
+      queryClient.invalidateQueries({ queryKey: ['track', issueNumber] });
+    },
+    onError: (err) => toast.error(err.message),
   });
 
   if (query.isPending) {
@@ -46,6 +69,31 @@ export default function TrackingPage() {
   }
 
   const issue = query.data.issue;
+  const stepIndex = STEP_INDEX[issue.status] ?? 0;
+  const resolvedAt = issue.resolvedAt ? new Date(issue.resolvedAt) : null;
+  const canReopen =
+    ['RESOLVED', 'CLOSED'].includes(issue.status) &&
+    (!resolvedAt || Date.now() - resolvedAt.getTime() <= 14 * 86400000);
+  const firstName = issue.assignedTo?.name?.split(' ')[0];
+
+  const stepHint = (index) => {
+    if (index === 0)
+      return `${formatDate(issue.createdAt)} · AI triage confirmed by you`;
+    if (index === 1)
+      return firstName
+        ? `Assigned to ${firstName}`
+        : 'Technician assign hoga jald';
+    if (index === 2) return 'Technician will update after checking';
+    if (index === 3)
+      return issue.status === 'WAITING_FOR_PARTS'
+        ? 'Parts ka intezar hai'
+        : 'Parts and work will appear here';
+    if (index === 4)
+      return issue.resolutionNotes
+        ? issue.resolutionNotes
+        : 'You will get a message when it is fixed';
+    return '';
+  };
 
   return (
     <div className="mx-auto min-h-screen max-w-md px-5 pt-8 pb-10">
@@ -62,59 +110,100 @@ export default function TrackingPage() {
       </div>
 
       <div className="mt-6 rounded-2xl border border-border bg-card p-6">
-        <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-semibold tracking-widest text-muted uppercase">
+          Your issue number
+        </p>
+        <div className="mt-1 flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono text-sm font-bold">{issue.issueNumber}</p>
+            <p className="font-mono text-lg font-bold">{issue.issueNumber}</p>
             <h1 className="mt-1 text-xl leading-tight font-bold">
               {issue.title}
             </h1>
           </div>
           <StatusPill status={issue.status} />
         </div>
-
-        <p className="mt-3 rounded-lg bg-surface px-3.5 py-2.5 text-sm">
-          {STATUS_MESSAGE[issue.status]}
+        <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
+          <MapPin size={15} />
+          {issue.asset.name} · {issue.asset.location} ·{' '}
+          <span className="font-mono">{issue.asset.code}</span>
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          Category: {issue.category} · Priority: {labelize(issue.priority)} ·
+          Updated {timeAgo(issue.updatedAt)}
         </p>
 
-        <div className="mt-5 space-y-2 text-sm">
-          <p className="flex items-center gap-1.5 text-muted">
-            <MapPin size={15} />
-            {issue.asset.name} · {issue.asset.location} ·{' '}
-            <span className="font-mono">{issue.asset.code}</span>
-          </p>
-          <p className="text-muted">
-            Category: {issue.category} · Priority: {labelize(issue.priority)}
-          </p>
-          <p className="text-muted">
-            Reported {formatDate(issue.createdAt)} · Updated{' '}
-            {timeAgo(issue.updatedAt)}
-          </p>
-        </div>
-
-        {issue.history?.length > 0 && (
-          <div className="mt-6">
-            <h2 className="text-sm font-semibold">Timeline</h2>
-            <ol className="mt-3">
-              {issue.history.map((event, i) => (
-                <li
-                  key={i}
-                  className="relative flex gap-4 pb-4 last:pb-0"
+        <h2 className="mt-6 text-sm font-semibold">Track progress</h2>
+        <ol className="mt-3">
+          {STEPS.map((step, i) => (
+            <li key={step.key} className="relative flex gap-4 pb-5 last:pb-0">
+              {i < STEPS.length - 1 && (
+                <span
+                  className={`absolute top-6 left-[11px] h-full w-0.5 ${
+                    i < stepIndex ? 'bg-brand-700' : 'bg-border'
+                  }`}
+                />
+              )}
+              <span
+                className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                  i <= stepIndex
+                    ? 'bg-brand-700 text-white'
+                    : 'bg-surface text-muted'
+                }`}
+              >
+                {i < stepIndex ? <Check size={13} /> : i + 1}
+              </span>
+              <div>
+                <p
+                  className={`text-sm ${i === stepIndex ? 'font-semibold text-brand-700' : 'font-medium'}`}
                 >
-                  {i < issue.history.length - 1 && (
-                    <span className="absolute top-3 left-[5px] h-full w-px bg-border" />
-                  )}
-                  <span className="relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full border-2 border-brand-700 bg-card" />
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <span className="text-sm font-medium">
-                      {labelize(event.action)}
-                    </span>
-                    <span className="text-xs text-muted">
-                      {formatDate(event.createdAt)}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ol>
+                  {step.label}
+                  {i === 1 && firstName && stepIndex >= 1
+                    ? ` to ${firstName}`
+                    : ''}
+                </p>
+                <p className="text-xs text-muted">{stepHint(i)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <button
+          onClick={async () => {
+            await navigator.clipboard
+              .writeText(window.location.href)
+              .catch(() => {});
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-semibold hover:border-brand-700 hover:text-brand-700"
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? 'Copied' : 'Copy tracking link'}
+        </button>
+
+        {canReopen && (
+          <div className="mt-5 rounded-xl bg-amber-50 px-4 py-4">
+            <p className="text-sm font-semibold text-amber-900">
+              Masla wapas aa gaya?
+            </p>
+            <p className="mt-1 text-xs text-amber-800">
+              If the problem returns, reopen from this same link within 14
+              days — history stays connected instead of a duplicate report.
+            </p>
+            <textarea
+              rows={2}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Kya hua dobara? (optional)"
+              className="mt-3 w-full rounded-lg border border-amber-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+            />
+            <button
+              onClick={() => reopen.mutate()}
+              disabled={reopen.isPending}
+              className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+            >
+              Reopen issue
+            </button>
           </div>
         )}
       </div>
@@ -123,7 +212,7 @@ export default function TrackingPage() {
         to={`/a/${issue.asset.publicId}`}
         className="mt-5 block text-center text-sm font-medium text-brand-700"
       >
-        View asset page
+        Back to asset page
       </Link>
     </div>
   );

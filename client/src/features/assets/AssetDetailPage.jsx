@@ -7,10 +7,11 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import QrCard from '../../components/shared/QrCard.jsx';
-import AssetFormDrawer from './AssetFormDrawer.jsx';
 import MaintenanceDrawer from '../maintenance/MaintenanceDrawer.jsx';
 import { ConfirmDialog } from '../../components/ui/dialog.jsx';
 import { toast } from 'sonner';
+import PriorityPill, { HealthBar } from '../../components/shared/PriorityPill.jsx';
+import { AppSelect } from '../../components/ui/select.jsx';
 
 function DetailRow({ label, value, mono }) {
   return (
@@ -27,7 +28,8 @@ export default function AssetDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [editOpen, setEditOpen] = useState(false);
+  const [aiDismissed, setAiDismissed] = useState(false);
+  const [aiAdded, setAiAdded] = useState(false);
   const [retireOpen, setRetireOpen] = useState(false);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
 
@@ -48,6 +50,21 @@ export default function AssetDetailPage() {
     queryFn: () => api.get(`/assets/${id}/history`),
   });
 
+  const technicians = useQuery({
+    queryKey: ['technicians'],
+    queryFn: () => api.get('/users/technicians'),
+    enabled: user?.role === 'ADMIN',
+  });
+  const assign = useMutation({
+    mutationFn: ({ issueId, assignedToId }) =>
+      api.patch(`/issues/${issueId}/assign`, { assignedToId }),
+    onSuccess: () => {
+      toast.success('Technician assigned');
+      queryClient.invalidateQueries({ queryKey: ['asset-issues', id] });
+      queryClient.invalidateQueries({ queryKey: ['issues'] });
+    },
+    onError: (err) => toast.error(err.message),
+  });
   const retire = useMutation({
     mutationFn: () => api.post(`/assets/${id}/retire`),
     onSuccess: () => {
@@ -79,6 +96,10 @@ export default function AssetDetailPage() {
   }
 
   const asset = assetQuery.data.asset;
+  const stats = assetQuery.data.stats || {};
+  const openIssuesList = (issuesQuery.data?.issues || []).filter(
+    (i) => !['RESOLVED', 'CLOSED'].includes(i.status),
+  );
   const history = historyQuery.data?.history || [];
 
   return (
@@ -111,12 +132,12 @@ export default function AssetDetailPage() {
           )}
           {user?.role === 'ADMIN' && (
             <>
-              <button
-                onClick={() => setEditOpen(true)}
+              <Link
+                to={`/assets/${asset.id}/edit`}
                 className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
               >
                 <Pencil size={15} /> Edit
-              </button>
+              </Link>
               {asset.status !== 'RETIRED' && (
                 <button
                   onClick={() => setRetireOpen(true)}
@@ -134,33 +155,34 @@ export default function AssetDetailPage() {
         {[
           {
             icon: HeartPulse,
-            label: 'Condition',
-            value: labelize(asset.condition),
-            hint: labelize(asset.status),
+            label: 'Health score',
+            value:
+              stats.health !== undefined ? `${stats.health}%` : '—',
+            hint: `${stats.healthLabel || ''} · ${labelize(asset.condition)} condition`,
           },
           {
             icon: ClipboardList,
             label: 'Open issues',
-            value: (issuesQuery.data?.issues || []).filter(
-              (i) => !['RESOLVED', 'CLOSED'].includes(i.status),
-            ).length,
-            hint: `${(issuesQuery.data?.issues || []).length} total reported`,
+            value: stats.openIssues ?? openIssuesList.length,
+            hint: stats.openHigh
+              ? `${stats.openHigh} high priority`
+              : 'None high priority',
           },
           {
             icon: CalendarClock,
             label: 'Last service',
             value: formatDate(asset.lastServiceDate) || '—',
-            hint: asset.assignedTechnician?.name || 'Unassigned',
+            hint: (maintenanceQuery.data?.records || [])[0]?.title || 'No service recorded',
           },
           {
             icon: CalendarClock,
             label: 'Next service',
             value: formatDate(asset.nextServiceDate) || '—',
-            hint:
-              asset.nextServiceDate &&
-              new Date(asset.nextServiceDate) < new Date()
-                ? 'Overdue'
-                : 'Scheduled',
+            hint: asset.nextServiceDate
+              ? new Date(asset.nextServiceDate) < new Date()
+                ? `Overdue by ${Math.abs(Math.floor((new Date(asset.nextServiceDate) - Date.now()) / 86400000))} days`
+                : `In ${Math.ceil((new Date(asset.nextServiceDate) - Date.now()) / 86400000)} days`
+              : 'Not scheduled',
           },
         ].map(({ icon: Icon, label, value, hint }) => (
           <div
@@ -179,11 +201,92 @@ export default function AssetDetailPage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
+          {openIssuesList.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-card p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold">Open issue</h3>
+                <Link to="/issues" className="text-xs font-medium text-brand-700">
+                  All issues →
+                </Link>
+              </div>
+              <div className="mt-3 space-y-2">
+                {openIssuesList.slice(0, 3).map((issue) => (
+                  <div
+                    key={issue.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5"
+                  >
+                    <Link to={`/issues/${issue.id}`} className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{issue.title}</p>
+                      <p className="text-xs text-muted">
+                        <span className="font-mono">{issue.issueNumber}</span> ·
+                        reported {timeAgo(issue.createdAt)}
+                        {issue.reporterName ? ` by ${issue.reporterName}` : ''}
+                        {issue.assignedTo
+                          ? ` · assigned to ${issue.assignedTo.name}`
+                          : ' · unassigned'}
+                      </p>
+                    </Link>
+                    <PriorityPill priority={issue.priority} />
+                    {user?.role === 'ADMIN' && !issue.assignedTo && (
+                      <div className="w-44">
+                        <AppSelect
+                          value=""
+                          placeholder="Assign"
+                          disabled={assign.isPending}
+                          onValueChange={(assignedToId) =>
+                            assign.mutate({ issueId: issue.id, assignedToId })
+                          }
+                          options={(technicians.data?.technicians || []).map(
+                            (t) => ({ value: t.id, label: t.name }),
+                          )}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {stats.repeatCategory && !aiDismissed && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50 p-5">
+              <h3 className="font-semibold text-violet-900">
+                AI preventive recommendation
+              </h3>
+              <p className="mt-2 text-sm text-violet-900">
+                This asset has had{' '}
+                <strong>
+                  {stats.repeatCategory.count} {stats.repeatCategory.category}{' '}
+                  issues
+                </strong>{' '}
+                recorded. The pattern suggests a root-cause check at the next
+                service instead of another temporary fix.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  onClick={() => {
+                    setAiAdded(true);
+                    toast.success('Added to next service checklist');
+                  }}
+                  disabled={aiAdded}
+                  className="rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+                >
+                  {aiAdded ? 'Added ✓' : 'Add to next service'}
+                </button>
+                <button
+                  onClick={() => setAiDismissed(true)}
+                  className="rounded-lg border border-violet-300 bg-white px-3.5 py-2 text-xs font-medium text-violet-800"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold">Asset History</h3>
-              <span className="text-xs text-muted">{history.length} events</span>
+              <h3 className="font-semibold">Permanent history</h3>
+              <span className="text-xs text-muted">Not editable · {history.length} events</span>
             </div>
             {history.length === 0 ? (
               <p className="mt-4 text-sm text-muted">No history recorded yet.</p>
@@ -301,6 +404,31 @@ export default function AssetDetailPage() {
               <DetailRow label="Next Service" value={formatDate(asset.nextServiceDate)} />
               <DetailRow label="Registered" value={formatDate(asset.createdAt)} />
               <DetailRow label="Last Updated" value={timeAgo(asset.updatedAt)} />
+              <DetailRow
+                label="Total maintenance cost"
+                value={
+                  stats.totalMaintenanceCost !== undefined
+                    ? `PKR ${stats.totalMaintenanceCost.toLocaleString()}`
+                    : '—'
+                }
+              />
+              <DetailRow
+                label="Issues all-time"
+                value={
+                  stats.totalIssues !== undefined
+                    ? `${stats.totalIssues} · ${stats.resolvedIssues} resolved`
+                    : '—'
+                }
+              />
+              <DetailRow
+                label="Avg. resolution"
+                value={
+                  stats.avgResolutionDays !== null &&
+                  stats.avgResolutionDays !== undefined
+                    ? `${stats.avgResolutionDays} days`
+                    : '—'
+                }
+              />
             </div>
             {asset.notes && (
               <div className="mt-4">
@@ -313,9 +441,6 @@ export default function AssetDetailPage() {
         </div>
       </div>
 
-      {editOpen && (
-        <AssetFormDrawer asset={asset} onClose={() => setEditOpen(false)} />
-      )}
       {maintenanceOpen && (
         <MaintenanceDrawer
           asset={asset}

@@ -48,19 +48,30 @@ export default function LoginPage() {
           <span className="text-lg font-semibold">MaintainIQ</span>
         </div>
         <div>
-          <p className="text-4xl leading-tight font-bold">
-            Scan. Report.
-            <br />
-            Diagnose. Maintain.
+          <p className="text-sm tracking-widest text-teal-300 uppercase">
+            Scan · Report · Diagnose · Maintain
+          </p>
+          <p className="mt-3 text-4xl leading-tight font-bold">
+            Every asset has a history. Every issue has an owner.
           </p>
           <p className="mt-4 max-w-md text-white/60">
-            Every asset gets a digital identity, a QR-accessible page, and a
-            permanent service history.
+            QR-accessible asset pages, AI-assisted triage, technician
+            workflow and a permanent service record — for schools,
+            hospitals, offices and facilities.
+          </p>
+          <ul className="mt-8 space-y-3 text-sm">
+            <li><strong>Scan to report</strong> <span className="text-white/60">— anyone can report from the asset itself, no account needed.</span></li>
+            <li><strong>AI triage</strong> <span className="text-white/60">— plain words become a structured, prioritised issue.</span></li>
+            <li><strong>Permanent history</strong> <span className="text-white/60">— parts, cost and evidence stay with the asset forever.</span></li>
+          </ul>
+        </div>
+        <div className="rounded-lg border border-white/10 bg-white/5 px-4 py-3">
+          <p className="text-sm font-semibold">Security by design</p>
+          <p className="mt-1 text-xs text-white/50">
+            Role is decided by the server from the invite — the login form
+            never asks “are you an admin?”
           </p>
         </div>
-        <p className="text-xs text-white/40">
-          Invite-only workspace — ask your admin for access.
-        </p>
       </div>
 
       {/* Form panel */}
@@ -68,7 +79,7 @@ export default function LoginPage() {
         <div className="w-full max-w-sm">
           <h1 className="text-2xl font-bold">Welcome back</h1>
           <p className="mt-1 text-sm text-muted">
-            Sign in to your maintenance workspace.
+            Sign in to your organisation workspace.
           </p>
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-4">

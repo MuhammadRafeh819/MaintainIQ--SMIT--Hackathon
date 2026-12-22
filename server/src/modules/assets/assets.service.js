@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { CATEGORY_PREFIX } from './assets.constants.js';
+import { OPEN_ISSUE_STATUSES } from '../issues/issues.constants.js';
+import { healthScore, healthLabel } from './health.js';
 
 const technicianSelect = {
   select: { id: true, name: true, email: true, role: true },
@@ -69,19 +71,46 @@ export async function listAssets(query) {
     name_desc: { name: 'desc' },
   }[query.sort];
 
-  const [total, assets] = await Promise.all([
-    prisma.asset.count({ where }),
-    prisma.asset.findMany({
-      where,
-      orderBy,
-      skip: (query.page - 1) * query.limit,
-      take: query.limit,
-      include: withTechnician,
-    }),
-  ]);
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const [total, assets, locationRows, totalAll, operational, overdue] =
+    await Promise.all([
+      prisma.asset.count({ where }),
+      prisma.asset.findMany({
+        where,
+        orderBy,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: {
+          ...withTechnician,
+          _count: {
+            select: {
+              issues: { where: { status: { in: OPEN_ISSUE_STATUSES } } },
+            },
+          },
+          issues: {
+            where: { status: { in: OPEN_ISSUE_STATUSES } },
+            select: { priority: true },
+          },
+        },
+      }),
+      prisma.asset.groupBy({ by: ['location'], _count: { _all: true } }),
+      prisma.asset.count(),
+      prisma.asset.count({ where: { status: 'OPERATIONAL' } }),
+      prisma.asset.count({
+        where: { status: { not: 'RETIRED' }, nextServiceDate: { lt: today } },
+      }),
+    ]);
 
   return {
-    assets,
+    assets: assets.map(({ _count, issues, ...asset }) => ({
+      ...asset,
+      openIssues: _count.issues,
+      hasCritical: issues.some((i) => i.priority === 'CRITICAL'),
+      hasHigh: issues.some((i) => i.priority === 'HIGH'),
+    })),
+    locations: locationRows.map((r) => r.location).sort(),
+    summary: { total: totalAll, operational, overdue },
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -98,6 +127,57 @@ export async function getAsset(id) {
   });
   if (!asset) throw ApiError.notFound('Asset not found');
   return asset;
+}
+
+// Detail stats: health, cost, issue totals, repeat category (real data).
+export async function getAssetStats(id) {
+  const asset = await getAsset(id);
+  const since90 = new Date(Date.now() - 90 * 86400000);
+  const [issues, costAgg] = await Promise.all([
+    prisma.issue.findMany({
+      where: { assetId: id },
+      select: {
+        status: true, priority: true, category: true,
+        createdAt: true, resolvedAt: true,
+      },
+    }),
+    prisma.maintenanceRecord.aggregate({
+      where: { assetId: id },
+      _sum: { cost: true },
+    }),
+  ]);
+  const open = issues.filter((i) => OPEN_ISSUE_STATUSES.includes(i.status));
+  const recent = issues.filter((i) => i.createdAt >= since90);
+  const resolved = issues.filter((i) => i.resolvedAt);
+  const score = healthScore(asset, {
+    openIssues: open.length,
+    openCritical: open.filter((i) => i.priority === 'CRITICAL').length,
+    recentIssues: recent.length,
+  });
+  const catCounts = {};
+  for (const i of issues) catCounts[i.category] = (catCounts[i.category] || 0) + 1;
+  const topCategory = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0];
+  return {
+    health: score,
+    healthLabel: healthLabel(score),
+    openIssues: open.length,
+    openHigh: open.filter((i) => ['HIGH', 'CRITICAL'].includes(i.priority)).length,
+    totalIssues: issues.length,
+    resolvedIssues: resolved.length,
+    totalMaintenanceCost: Number(costAgg._sum.cost || 0),
+    avgResolutionDays: resolved.length
+      ? Math.round(
+          (resolved.reduce((sum, i) => sum + (i.resolvedAt - i.createdAt), 0) /
+            resolved.length /
+            86400000) *
+            10,
+        ) / 10
+      : null,
+    repeatCategory:
+      topCategory && topCategory[1] >= 2
+        ? { category: topCategory[0], count: topCategory[1] }
+        : null,
+  };
 }
 
 export async function createAsset(actor, data) {

@@ -15,6 +15,19 @@ export const inviteSchema = z.object({
   name: z.string().trim().min(2, 'Name is required').max(80),
   email,
   role: z.enum(['ADMIN', 'TECHNICIAN']).default('TECHNICIAN'),
+  speciality: z.string().trim().max(80).optional(),
+});
+
+export const updateMeSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
+  notificationPrefs: z
+    .object({
+      newJob: z.boolean(),
+      critical: z.boolean(),
+      serviceDue: z.boolean(),
+    })
+    .optional(),
 });
 
 export const acceptInviteSchema = z.object({

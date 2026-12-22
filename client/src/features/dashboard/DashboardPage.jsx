@@ -14,6 +14,7 @@ import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
+import PriorityPill, { HealthBar, ageLabel } from '../../components/shared/PriorityPill.jsx';
 import { AppSelect } from '../../components/ui/select.jsx';
 
 // Action-first dashboard (prototype screen 03): every number is a
@@ -110,19 +111,19 @@ export default function DashboardPage() {
             {greeting}, {firstName}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            {today} · What needs your decision right now.
+            {today} · SMIT Campus, Karachi
           </p>
         </div>
         {isAdmin && (
           <div className="flex gap-2">
             <Link
-              to="/assets"
+              to="/assets/labels"
               className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
             >
               <Printer size={15} /> QR labels
             </Link>
             <Link
-              to="/assets"
+              to="/assets/new"
               className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
             >
               <Plus size={15} /> New asset
@@ -135,8 +136,12 @@ export default function DashboardPage() {
         <Kpi
           icon={CircleAlert}
           label="Critical & unassigned"
-          value={data.criticalUnassigned.length}
-          hint={`${kpis.unassigned} unassigned in total`}
+          value={kpis.criticalUnassigned ?? data.criticalUnassigned.length}
+          hint={
+            data.criticalUnassigned[0]
+              ? `Oldest waiting ${ageLabel(data.criticalUnassigned[0].createdAt)}`
+              : 'Nobody waiting — boring is good'
+          }
           tone="text-red-600"
           to="/issues"
         />
@@ -152,11 +157,7 @@ export default function DashboardPage() {
           icon={TriangleAlert}
           label="Open issues"
           value={kpis.openIssues}
-          hint={
-            kpis.avgResolutionHours !== null
-              ? `Avg resolution ${kpis.avgResolutionHours}h`
-              : 'No resolutions yet'
-          }
+hint={`${kpis.reportedToday ?? 0} reported today`}
           tone="text-amber-600"
           to="/issues"
         />
@@ -202,9 +203,7 @@ export default function DashboardPage() {
                       {timeAgo(issue.createdAt)}
                     </p>
                   </Link>
-                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
-                    {labelize(issue.priority)}
-                  </span>
+                  <PriorityPill priority={issue.priority} />
                   {isAdmin && (
                     <div className="w-44">
                       <AppSelect
@@ -243,6 +242,48 @@ export default function DashboardPage() {
                 </Link>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold">Asset health — watch list</h2>
+              {isAdmin && (
+                <Link to="/analytics" className="text-xs font-medium text-brand-700">
+                  Reports →
+                </Link>
+              )}
+            </div>
+            <div className="mt-3 space-y-2">
+              {(data.healthWatch || []).map((asset) => (
+                <Link
+                  key={asset.id}
+                  to={`/assets/${asset.id}`}
+                  className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition hover:bg-surface"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{asset.name}</p>
+                    <p className="text-xs text-muted">
+                      {asset.location} · {asset.healthLabel}
+                      {asset.recentIssues > 0 &&
+                        ` · ${asset.recentIssues} issues in 90 days`}
+                    </p>
+                  </div>
+                  <HealthBar score={asset.health} />
+                </Link>
+              ))}
+              {(data.healthWatch || []).length === 0 && (
+                <p className="text-sm text-muted">No assets yet.</p>
+              )}
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              Health = condition, status, repeat failures, overdue service
+              and open critical issues.
+            </p>
+            {data.aiInsight && (
+              <p className="mt-3 rounded-lg bg-violet-50 px-3.5 py-2.5 text-sm text-violet-800">
+                <strong>AI</strong> · {data.aiInsight}
+              </p>
+            )}
           </div>
 
           <div className="rounded-xl border border-border bg-card p-5">
@@ -286,6 +327,21 @@ export default function DashboardPage() {
                 ? 'Every asset is in service.'
                 : 'Assets currently not usable.'}
             </p>
+            <div className="mt-3 space-y-2">
+              {(data.outOfServiceAssets || []).map((asset) => (
+                <Link
+                  key={asset.id}
+                  to={`/assets/${asset.id}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 transition hover:border-red-300"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{asset.name}</p>
+                    <p className="font-mono text-xs text-muted">{asset.code}</p>
+                  </div>
+                  <StatusPill status="OUT_OF_SERVICE" />
+                </Link>
+              ))}
+            </div>
             <Link
               to="/assets"
               className="mt-3 inline-block text-xs font-medium text-brand-700"

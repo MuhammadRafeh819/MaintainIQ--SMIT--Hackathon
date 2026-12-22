@@ -47,6 +47,7 @@ export async function reportIssue(publicId, data, evidenceUrls) {
         category: data.category,
         priority: data.severity,
         reporterName: data.reporterName,
+        reporterType: data.reporterType,
         reporterContact: data.reporterContact,
         evidenceUrls,
         ...aiFields(data.aiSuggestion),
@@ -93,6 +94,8 @@ export async function trackIssue(issueNumber) {
       createdAt: true,
       updatedAt: true,
       resolvedAt: true,
+      resolutionNotes: true,
+      assignedTo: { select: { name: true } },
       asset: {
         select: { publicId: true, code: true, name: true, location: true },
       },
@@ -112,7 +115,8 @@ export async function listIssues(query) {
   if (query.category) where.category = query.category;
   if (query.priority) where.priority = query.priority;
   if (query.assetId) where.assetId = query.assetId;
-  if (query.assignedToId) where.assignedToId = query.assignedToId;
+  if (query.assignedToId === 'unassigned') where.assignedToId = null;
+  else if (query.assignedToId) where.assignedToId = query.assignedToId;
   if (query.search) {
     where.OR = [
       { title: { contains: query.search, mode: 'insensitive' } },
@@ -133,8 +137,26 @@ export async function listIssues(query) {
     }),
   ]);
 
+  const [openCount, criticalUnassigned, dueToday] = await Promise.all([
+    prisma.issue.count({ where: { status: { in: OPEN_ISSUE_STATUSES } } }),
+    prisma.issue.count({
+      where: {
+        status: { in: OPEN_ISSUE_STATUSES },
+        assignedToId: null,
+        priority: 'CRITICAL',
+      },
+    }),
+    prisma.issue.count({
+      where: {
+        status: { in: OPEN_ISSUE_STATUSES },
+        priority: { in: ['HIGH', 'CRITICAL'] },
+        createdAt: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) },
+      },
+    }),
+  ]);
   return {
     issues,
+    counts: { open: openCount, criticalUnassigned, dueToday },
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -150,10 +172,17 @@ export async function getIssue(id) {
     include: {
       ...issueInclude,
       history: { orderBy: { createdAt: 'desc' } },
+      maintenanceRecords: {
+        orderBy: { performedAt: 'desc' },
+        include: { technician: { select: { id: true, name: true } } },
+      },
     },
   });
   if (!issue) throw ApiError.notFound('Issue not found');
-  return issue;
+  const recurringCount = await prisma.issue.count({
+    where: { assetId: issue.assetId, category: issue.category },
+  });
+  return { ...issue, recurringCount };
 }
 
 // ---------- Phase 5: workflow ----------
@@ -249,7 +278,7 @@ export async function assignIssue(actor, id, assignedToId) {
   });
 }
 
-export async function transitionIssue(actor, id, { status, note, resolutionNotes }) {
+export async function transitionIssue(actor, id, { status, note, resolutionNotes, maintenance }) {
   const issue = await getIssue(id);
 
   const allowed = ISSUE_TRANSITIONS[issue.status] || [];
@@ -270,10 +299,31 @@ export async function transitionIssue(actor, id, { status, note, resolutionNotes
     }
   }
 
-  if (status === 'RESOLVED' && !resolutionNotes) {
+  if (status === 'RESOLVED' && !resolutionNotes && !maintenance?.workPerformed) {
     throw ApiError.badRequest('Resolution notes are required', {
       resolutionNotes: 'Describe what was done to fix it',
     });
+  }
+  if (status === 'RESOLVED' && maintenance) {
+    if (!maintenance.findings?.trim() || !maintenance.workPerformed?.trim()) {
+      throw ApiError.badRequest('Maintenance record is required before resolving', {
+        findings: 'Add inspection findings and work performed first',
+      });
+    }
+    if (maintenance.cost != null && Number(maintenance.cost) < 0) {
+      throw ApiError.badRequest('Cost cannot be negative', {
+        cost: 'Cost cannot be negative',
+      });
+    }
+    if (
+      maintenance.nextServiceDate &&
+      maintenance.performedAt &&
+      new Date(maintenance.nextServiceDate) < new Date(maintenance.performedAt)
+    ) {
+      throw ApiError.badRequest('Next service cannot be before completion', {
+        nextServiceDate: 'Next service cannot be before the completion date',
+      });
+    }
   }
 
   const name = await actorName(actor.id);
@@ -283,12 +333,53 @@ export async function transitionIssue(actor, id, { status, note, resolutionNotes
       data: {
         status,
         resolutionNotes:
-          status === 'RESOLVED' ? resolutionNotes : issue.resolutionNotes,
+          status === 'RESOLVED'
+            ? resolutionNotes || maintenance?.workPerformed
+            : issue.resolutionNotes,
         resolvedAt: status === 'RESOLVED' ? new Date() : issue.resolvedAt,
         closedAt: status === 'CLOSED' ? new Date() : issue.closedAt,
       },
       include: issueInclude,
     });
+    if (status === 'RESOLVED' && maintenance) {
+      await tx.maintenanceRecord.create({
+        data: {
+          assetId: issue.assetId,
+          issueId: id,
+          technicianId: actor.role === 'TECHNICIAN' ? actor.id : issue.assignedToId,
+          type: 'CORRECTIVE',
+          title: `Resolved ${issue.issueNumber}: ${issue.title}`,
+          description: maintenance.workPerformed,
+          findings: maintenance.findings,
+          partsUsed: maintenance.partsUsed || null,
+          cost: maintenance.cost ?? null,
+          timeSpentMinutes: maintenance.timeSpentMinutes ?? null,
+          finalCondition: maintenance.finalCondition || null,
+          performedAt: maintenance.performedAt
+            ? new Date(maintenance.performedAt)
+            : new Date(),
+          nextServiceDate: maintenance.nextServiceDate
+            ? new Date(maintenance.nextServiceDate)
+            : null,
+        },
+      });
+      if (maintenance.finalCondition || maintenance.nextServiceDate) {
+        await tx.asset.update({
+          where: { id: issue.assetId },
+          data: {
+            ...(maintenance.finalCondition
+              ? { condition: maintenance.finalCondition }
+              : {}),
+            lastServiceDate: maintenance.performedAt
+              ? new Date(maintenance.performedAt)
+              : new Date(),
+            ...(maintenance.nextServiceDate
+              ? { nextServiceDate: new Date(maintenance.nextServiceDate) }
+              : {}),
+          },
+        });
+      }
+    }
     await syncAssetStatus(tx, issue.assetId, status, id);
     await tx.assetHistory.create({
       data: {
@@ -349,7 +440,71 @@ export async function myWork(userId) {
   for (const issue of issues) {
     counts[issue.status] = (counts[issue.status] || 0) + 1;
   }
-  return { issues, counts, total: issues.length };
+  const weekAgo = new Date(Date.now() - 7 * 86400000);
+  const resolvedThisWeek = await prisma.issue.findMany({
+    where: {
+      assignedToId: userId,
+      resolvedAt: { gte: weekAgo },
+    },
+    select: { createdAt: true, resolvedAt: true },
+  });
+  return {
+    issues,
+    counts,
+    total: issues.length,
+    stats: {
+      critical: issues.filter((i) => i.priority === 'CRITICAL').length,
+      notStarted: issues.filter((i) =>
+        ['REPORTED', 'ASSIGNED', 'REOPENED'].includes(i.status),
+      ).length,
+      waitingParts: counts.WAITING_FOR_PARTS || 0,
+      resolvedThisWeek: resolvedThisWeek.length,
+      avgResolutionDays: resolvedThisWeek.length
+        ? Math.round(
+            (resolvedThisWeek.reduce(
+              (sum, i) => sum + (i.resolvedAt - i.createdAt),
+              0,
+            ) /
+              resolvedThisWeek.length /
+              86400000) *
+              10,
+          ) / 10
+        : null,
+    },
+  };
+}
+
+// Reporter reopen within 14 days of resolution (tracking page).
+export async function reopenByReporter(issueNumber, reason) {
+  const issue = await prisma.issue.findUnique({ where: { issueNumber } });
+  if (!issue) throw ApiError.notFound('Issue not found');
+  if (!['RESOLVED', 'CLOSED'].includes(issue.status)) {
+    throw ApiError.badRequest('This issue is already open');
+  }
+  const resolvedAt = issue.resolvedAt || issue.closedAt || issue.updatedAt;
+  if (Date.now() - new Date(resolvedAt).getTime() > 14 * 86400000) {
+    throw ApiError.badRequest(
+      'Reopen window (14 days) has passed — please report a new issue',
+    );
+  }
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.issue.update({
+      where: { id: issue.id },
+      data: { status: 'REOPENED', resolvedAt: null, closedAt: null },
+      include: issueInclude,
+    });
+    await syncAssetStatus(tx, issue.assetId, 'REOPENED', issue.id);
+    await tx.assetHistory.create({
+      data: {
+        assetId: issue.assetId,
+        issueId: issue.id,
+        actorName: issue.reporterName || 'Public Reporter',
+        action: 'ISSUE_REOPENED',
+        details: `${issue.issueNumber} reopened by reporter${reason ? `: ${reason}` : ''}`,
+      },
+    });
+    return updated;
+  });
 }
 
 
@@ -362,6 +517,9 @@ function aiFields(suggestion) {
     aiSummary: parsed.data.summary,
     aiPossibleCauses: parsed.data.possibleCauses,
     aiSafetyWarning: parsed.data.safetyWarning,
+    aiTitle: parsed.data.title || null,
+    aiSafeChecks: parsed.data.safeChecks || [],
+    aiConfidence: parsed.data.confidence ?? null,
   };
 }
 

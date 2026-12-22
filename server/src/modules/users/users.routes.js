@@ -16,8 +16,31 @@ router.get(
   requireAuth,
   requireRole('ADMIN'),
   asyncHandler(async (req, res) => {
-    const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
-    res.json({ users: users.map(safeUser) });
+    const users = await prisma.user.findMany({
+      orderBy: { createdAt: 'asc' },
+      include: {
+        _count: {
+          select: {
+            assignedIssues: {
+              where: {
+                status: {
+                  in: [
+                    'REPORTED', 'ASSIGNED', 'INSPECTION_STARTED',
+                    'MAINTENANCE_IN_PROGRESS', 'WAITING_FOR_PARTS', 'REOPENED',
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    res.json({
+      users: users.map((u) => ({
+        ...safeUser(u),
+        openJobs: u._count.assignedIssues,
+      })),
+    });
   }),
 );
 
@@ -38,6 +61,7 @@ router.get(
 
 const updateUserSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
+  speciality: z.string().trim().max(80).nullable().optional(),
   role: z.enum(['ADMIN', 'TECHNICIAN']).optional(),
   isActive: z.boolean().optional(),
 });

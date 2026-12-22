@@ -20,7 +20,7 @@ const inputCls =
 
 function InviteDrawer({ onClose }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: '', email: '', role: 'TECHNICIAN' });
+  const [form, setForm] = useState({ name: '', email: '', role: 'TECHNICIAN', speciality: 'General' });
   const [inviteLink, setInviteLink] = useState('');
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
@@ -40,7 +40,7 @@ function InviteDrawer({ onClose }) {
     <Sheet
       open
       onOpenChange={(open) => !open && onClose()}
-      title={'Invite User'}
+      title={'Invite user'}
     >
         <div className="space-y-4">
           {!inviteLink ? (
@@ -66,6 +66,19 @@ function InviteDrawer({ onClose }) {
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="ahmed@example.com"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">Speciality</label>
+                <AppSelect
+                  value={form.speciality}
+                  onValueChange={(v) => setForm({ ...form, speciality: v })}
+                  options={[
+                    'General',
+                    'IT / AV equipment',
+                    'Electrical / Plumbing',
+                    'HVAC',
+                  ].map((x) => ({ value: x, label: x }))}
                 />
               </div>
               <div>
@@ -188,10 +201,10 @@ export default function UsersPage() {
     <div className="mx-auto max-w-6xl px-6 py-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Users</h1>
+          <h1 className="text-2xl font-bold">Users & technicians</h1>
           <p className="mt-1 text-sm text-muted">
-            Invite-only accounts. Deactivating a user revokes their sessions
-            immediately.
+            {users.filter((u) => u.isActive).length} active · {invites.length}{' '}
+            invite{invites.length === 1 ? '' : 's'} pending
           </p>
         </div>
         <button
@@ -200,6 +213,15 @@ export default function UsersPage() {
         >
           <MailPlus size={16} /> Invite User
         </button>
+      </div>
+
+      <div className="mt-6 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4">
+        <p className="font-semibold text-blue-900">No public self-registration</p>
+        <p className="mt-1 text-sm text-blue-800">
+          New accounts exist only through an admin invite. Role is set by the
+          admin here and enforced by the API on every request — hiding a
+          button is not security.
+        </p>
       </div>
 
       {actionError && (
@@ -250,7 +272,11 @@ export default function UsersPage() {
                       )}
                     </p>
                     <p className="text-sm text-muted">
-                      {user.email} · Joined {formatDate(user.createdAt)}
+                      {user.email}
+                      {user.speciality ? ` · ${user.speciality}` : ''}
+                      {user.role === 'TECHNICIAN'
+                        ? ` · ${user.openJobs ?? 0} open jobs`
+                        : ''}
                     </p>
                   </div>
                 </div>
@@ -331,6 +357,53 @@ export default function UsersPage() {
           </div>
         </div>
       )}
+
+      <div className="mt-4 grid gap-4 md:grid-cols-3">
+        {[
+          {
+            title: 'Admin can',
+            items: [
+              'Register/edit/retire assets',
+              'Assign & reassign issues',
+              'Invite users, set roles',
+              'View costs & analytics',
+            ],
+          },
+          {
+            title: 'Technician can',
+            items: [
+              'See only assigned jobs',
+              'Inspect, repair, record parts/cost',
+              'Upload evidence, resolve own issues',
+              'Cannot edit other jobs or users',
+            ],
+          },
+          {
+            title: 'Public can',
+            items: [
+              'View safe asset page via QR',
+              'Report an issue, track its status',
+              'No costs, serials or private notes',
+              'No account, no admin access',
+            ],
+          },
+        ].map((card) => (
+          <div
+            key={card.title}
+            className="rounded-xl border border-border bg-card p-5"
+          >
+            <h2 className="font-semibold">{card.title}</h2>
+            <ul className="mt-3 space-y-2 text-sm text-muted">
+              {card.items.map((item) => (
+                <li key={item} className="flex gap-2">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-700" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
 
       <Dialog open={!!resetLink} onOpenChange={(open) => !open && setResetLink(null)}>
         <DialogContent>

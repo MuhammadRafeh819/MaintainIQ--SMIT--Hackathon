@@ -35,7 +35,10 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.json({ asset: await service.getAsset(req.params.id) });
+    res.json({
+      asset: await service.getAsset(req.params.id),
+      stats: await service.getAssetStats(req.params.id),
+    });
   }),
 );
 

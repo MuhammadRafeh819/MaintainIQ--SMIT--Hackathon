@@ -29,13 +29,17 @@ export default function PublicAssetPage() {
         <TriangleAlert size={40} className="text-warning" />
         <h1 className="mt-4 text-xl font-bold">Asset not found</h1>
         <p className="mt-2 text-sm text-muted">
-          This QR code does not match any registered asset. Please check the
-          label or contact the facility team.
+          This QR code does not match any asset. It may be damaged or from
+          another organisation. Ye QR kisi asset se match nahi karta.
         </p>
       </div>
     );
   }
 
+  const org = useQuery({
+    queryKey: ['settings-public'],
+    queryFn: () => api.get('/settings/public'),
+  });
   const asset = query.data.asset;
   const retired = asset.status === 'RETIRED';
   const outOfService = asset.status === 'OUT_OF_SERVICE';
@@ -48,8 +52,8 @@ export default function PublicAssetPage() {
         </span>
         <div>
           <p className="leading-tight font-semibold">MaintainIQ</p>
-          <p className="text-[11px] tracking-widest text-muted uppercase">
-            Asset Page
+          <p className="text-[11px] tracking-wide text-muted">
+            {org.data?.organisationName || 'SMIT Campus, Karachi'}
           </p>
         </div>
       </div>
@@ -72,6 +76,23 @@ export default function PublicAssetPage() {
           <StatusPill status={asset.status} />
         </div>
         <p className="mt-2 font-mono text-sm font-semibold">{asset.code}</p>
+        <p className="mt-3 rounded-lg bg-surface px-3.5 py-2.5 text-sm">
+          {asset.status === 'OPERATIONAL' &&
+            'Ye asset theek chal raha hai. Masla ho to neeche report karein.'}
+          {asset.status === 'ISSUE_REPORTED' &&
+            'Issue reported — team notified. Masla report ho chuka hai, team ko khabar mil gayi hai.'}
+          {asset.status === 'UNDER_INSPECTION' &&
+            'Technician is asset ko check kar raha hai.'}
+          {asset.status === 'UNDER_MAINTENANCE' &&
+            'Is asset par kaam chal raha hai — repair in progress.'}
+          {asset.status === 'OUT_OF_SERVICE' &&
+            'Ye asset abhi istemal ke qabil nahi hai. Baraye meharbani istemal na karein.'}
+          {asset.status === 'RETIRED' &&
+            'Ye asset retire ho chuka hai aur service me nahi hai.'}
+        </p>
+        {org.data?.publicMessage && (
+          <p className="mt-2 text-sm text-muted">{org.data.publicMessage}</p>
+        )}
         <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
           <MapPin size={15} />
           {asset.location} · {asset.category} · Condition:{' '}
@@ -134,7 +155,7 @@ export default function PublicAssetPage() {
               to={`/a/${asset.publicId}/report`}
               className="block w-full rounded-xl bg-brand-700 px-4 py-3.5 text-center text-sm font-semibold text-white transition hover:bg-brand-800"
             >
-              Report Issue
+              Report an issue
             </Link>
           )}
         </div>

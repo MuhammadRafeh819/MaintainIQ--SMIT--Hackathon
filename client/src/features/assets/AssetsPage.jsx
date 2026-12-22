@@ -10,14 +10,19 @@ import {
   ASSET_STATUSES,
   formatDate,
   labelize,
-  timeAgo,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
 import StatusPill from '../../components/shared/StatusPill.jsx';
-import AssetFormDrawer from './AssetFormDrawer.jsx';
+import PriorityPill from '../../components/shared/PriorityPill.jsx';
 
-const selectCls =
-  'rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-brand-700';
+function nextServiceLabel(asset) {
+  if (!asset.nextServiceDate) return '—';
+  const days = Math.floor(
+    (new Date(asset.nextServiceDate) - Date.now()) / 86400000,
+  );
+  if (days < 0) return `Overdue ${Math.abs(days)}d`;
+  return formatDate(asset.nextServiceDate);
+}
 
 export default function AssetsPage() {
   const { user } = useAuth();
@@ -25,15 +30,15 @@ export default function AssetsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
+  const [location, setLocation] = useState('');
   const [condition, setCondition] = useState('');
-  const [sort, setSort] = useState('updated_desc');
   const [selected, setSelected] = useState(new Set());
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const params = new URLSearchParams({ limit: '50', sort });
+  const params = new URLSearchParams({ limit: '50', sort: 'updated_desc' });
   if (search) params.set('search', search);
   if (status) params.set('status', status);
   if (category) params.set('category', category);
+  if (location) params.set('location', location);
   if (condition) params.set('condition', condition);
 
   const assetsQuery = useQuery({
@@ -41,6 +46,17 @@ export default function AssetsPage() {
     queryFn: () => api.get(`/assets?${params}`),
   });
   const assets = assetsQuery.data?.assets || [];
+  const summary = assetsQuery.data?.summary;
+  const locations = assetsQuery.data?.locations || [];
+  const hasFilters = search || status || category || location || condition;
+
+  const clearFilters = () => {
+    setSearch('');
+    setStatus('');
+    setCategory('');
+    setLocation('');
+    setCondition('');
+  };
 
   const toggleSelected = (id) => {
     setSelected((prev) => {
@@ -57,33 +73,36 @@ export default function AssetsPage() {
         <div>
           <h1 className="text-2xl font-bold">Assets</h1>
           <p className="mt-1 text-sm text-muted">
-            Register, search, and manage physical asset records.
+            {summary
+              ? `${summary.total} assets · ${summary.operational} operational · ${summary.overdue} service overdue`
+              : 'Loading register…'}
           </p>
         </div>
         <div className="flex gap-2">
-          {selected.size > 0 && (
-            <button
-              onClick={() =>
-                navigate(`/assets/labels?ids=${[...selected].join(',')}`)
-              }
-              className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
-            >
-              <Printer size={16} />
-              QR Labels ({selected.size})
-            </button>
-          )}
+          <button
+            onClick={() =>
+              navigate(
+                selected.size
+                  ? `/assets/labels?ids=${[...selected].join(',')}`
+                  : '/assets/labels',
+              )
+            }
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
+          >
+            <Printer size={16} />
+            QR label sheet ({selected.size} selected)
+          </button>
           {user?.role === 'ADMIN' && (
-            <button
-              onClick={() => setDrawerOpen(true)}
+            <Link
+              to="/assets/new"
               className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
             >
-              <Plus size={16} /> New Asset
-            </button>
+              <Plus size={16} /> New asset
+            </Link>
           )}
         </div>
       </div>
 
-      {/* Filter bar */}
       <div className="mt-6 flex flex-wrap gap-3 rounded-xl border border-border bg-card p-4">
         <div className="relative min-w-56 flex-1">
           <Search
@@ -94,7 +113,7 @@ export default function AssetsPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, code, or location…"
+            placeholder="Search name or code, e.g. ITEQ-RM12…"
             className="w-full rounded-lg border border-border py-2.5 pr-3 pl-9 text-sm outline-none focus:border-brand-700"
           />
         </div>
@@ -103,7 +122,7 @@ export default function AssetsPage() {
           onValueChange={setStatus}
           className="w-auto"
           options={[
-            { value: '', label: 'All Status' },
+            { value: '', label: 'All statuses' },
             ...ASSET_STATUSES.map((s) => ({ value: s, label: labelize(s) })),
           ]}
         />
@@ -112,8 +131,17 @@ export default function AssetsPage() {
           onValueChange={setCategory}
           className="w-auto"
           options={[
-            { value: '', label: 'All Category' },
+            { value: '', label: 'All categories' },
             ...ASSET_CATEGORIES.map((c) => ({ value: c, label: c })),
+          ]}
+        />
+        <AppSelect
+          value={location}
+          onValueChange={setLocation}
+          className="w-auto"
+          options={[
+            { value: '', label: 'All locations' },
+            ...locations.map((l) => ({ value: l, label: l })),
           ]}
         />
         <AppSelect
@@ -121,35 +149,16 @@ export default function AssetsPage() {
           onValueChange={setCondition}
           className="w-auto"
           options={[
-            { value: '', label: 'All Condition' },
+            { value: '', label: 'All conditions' },
             ...ASSET_CONDITIONS.map((c) => ({ value: c, label: labelize(c) })),
-          ]}
-        />
-        <AppSelect
-          value={sort}
-          onValueChange={setSort}
-          className="w-auto"
-          options={[
-            { value: 'updated_desc', label: 'Recently Updated' },
-            { value: 'created_desc', label: 'Newest' },
-            { value: 'name_asc', label: 'Name A→Z' },
-            { value: 'name_desc', label: 'Name Z→A' },
           ]}
         />
       </div>
 
-      {/* Results */}
       <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-          <h2 className="font-semibold">Asset Registry</h2>
-          <span className="text-sm text-muted">
-            {assetsQuery.data?.pagination.total ?? 0} assets
-          </span>
-        </div>
-
         {assetsQuery.isPending && (
           <div className="space-y-3 px-5 py-6">
-            {[1, 2, 3].map((i) => (
+            {[1, 2, 3, 4].map((i) => (
               <div key={i} className="h-10 animate-pulse rounded-lg bg-surface" />
             ))}
           </div>
@@ -170,75 +179,129 @@ export default function AssetsPage() {
         {assetsQuery.isSuccess && assets.length === 0 && (
           <div className="px-5 py-12 text-center">
             <Package size={36} className="mx-auto text-muted" />
-            <p className="mt-3 font-medium">No assets match your filters</p>
-            <p className="mt-1 text-sm text-muted">
-              Try clearing the search, or register a new asset.
+            <p className="mt-3 font-medium">
+              {hasFilters
+                ? 'No assets match these filters'
+                : 'No assets yet'}
             </p>
+            <p className="mt-1 text-sm text-muted">
+              {hasFilters
+                ? 'Try a different search term or clear the filters.'
+                : 'Register your first asset and its QR label is generated automatically.'}
+            </p>
+            {hasFilters ? (
+              <button
+                onClick={clearFilters}
+                className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+              >
+                Clear filters
+              </button>
+            ) : (
+              user?.role === 'ADMIN' && (
+                <Link
+                  to="/assets/new"
+                  className="mt-4 inline-block rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+                >
+                  Add first asset
+                </Link>
+              )
+            )}
           </div>
         )}
 
         {assets.length > 0 && (
           <>
-            {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs tracking-wide text-muted uppercase">
-                    <th className="px-5 py-3 font-medium" />
-                    <th className="px-3 py-3 font-medium">Code</th>
-                    <th className="px-3 py-3 font-medium">Name</th>
-                    <th className="px-3 py-3 font-medium">Category</th>
-                    <th className="px-3 py-3 font-medium">Location</th>
+                    <th className="px-5 py-3 font-medium">Select</th>
+                    <th className="px-3 py-3 font-medium">Asset</th>
                     <th className="px-3 py-3 font-medium">Status</th>
-                    <th className="px-3 py-3 font-medium">Next Service</th>
-                    <th className="px-5 py-3 font-medium">Updated</th>
+                    <th className="px-3 py-3 font-medium">Location</th>
+                    <th className="px-3 py-3 font-medium">Condition</th>
+                    <th className="px-3 py-3 font-medium">Next service</th>
+                    <th className="px-5 py-3 font-medium">Open issues</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {assets.map((asset) => (
-                    <tr
-                      key={asset.id}
-                      className="cursor-pointer border-b border-border/60 transition last:border-0 hover:bg-surface"
-                      onClick={() => navigate(`/assets/${asset.id}`)}
-                    >
-                      <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={selected.has(asset.id)}
-                          onChange={() => toggleSelected(asset.id)}
-                          aria-label={`Select ${asset.code} for QR labels`}
-                        />
-                      </td>
-                      <td className="px-3 py-3.5 font-mono text-[13px] font-semibold">
-                        {asset.code}
-                      </td>
-                      <td className="px-3 py-3.5 font-medium">{asset.name}</td>
-                      <td className="px-3 py-3.5 text-muted">{asset.category}</td>
-                      <td className="px-3 py-3.5 text-muted">{asset.location}</td>
-                      <td className="px-3 py-3.5">
-                        <StatusPill status={asset.status} />
-                      </td>
-                      <td className="px-3 py-3.5 text-muted">
-                        {formatDate(asset.nextServiceDate)}
-                      </td>
-                      <td className="px-5 py-3.5 text-muted">
-                        {timeAgo(asset.updatedAt)}
-                      </td>
-                    </tr>
-                  ))}
+                  {assets.map((asset) => {
+                    const overdue =
+                      asset.nextServiceDate &&
+                      new Date(asset.nextServiceDate) < new Date() &&
+                      asset.status !== 'RETIRED';
+                    return (
+                      <tr
+                        key={asset.id}
+                        className="cursor-pointer border-b border-border/60 transition last:border-0 hover:bg-surface"
+                        onClick={() => navigate(`/assets/${asset.id}`)}
+                      >
+                        <td
+                          className="px-5 py-3.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected.has(asset.id)}
+                            onChange={() => toggleSelected(asset.id)}
+                            aria-label={`Select ${asset.code} for QR labels`}
+                          />
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <p className="font-medium">{asset.name}</p>
+                          <p className="font-mono text-xs text-muted">
+                            {asset.code}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <StatusPill status={asset.status} />
+                        </td>
+                        <td className="px-3 py-3.5 text-muted">
+                          {asset.location}
+                        </td>
+                        <td className="px-3 py-3.5 text-muted">
+                          {labelize(asset.condition)}
+                        </td>
+                        <td
+                          className={`px-3 py-3.5 ${overdue ? 'font-semibold text-red-600' : 'text-muted'}`}
+                        >
+                          {nextServiceLabel(asset)}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="flex items-center gap-2">
+                            <span className="font-semibold">
+                              {asset.openIssues ?? 0}
+                            </span>
+                            {asset.hasCritical ? (
+                              <PriorityPill priority="CRITICAL" />
+                            ) : asset.hasHigh ? (
+                              <PriorityPill priority="HIGH" />
+                            ) : null}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            {/* Mobile cards */}
             <div className="divide-y divide-border/60 md:hidden">
               {assets.map((asset) => (
-                <Link key={asset.id} to={`/assets/${asset.id}`} className="block px-5 py-4">
+                <Link
+                  key={asset.id}
+                  to={`/assets/${asset.id}`}
+                  className="block px-5 py-4"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="font-medium">{asset.name}</p>
                       <p className="mt-0.5 font-mono text-xs text-muted">
                         {asset.code} · {asset.location}
+                      </p>
+                      <p className="mt-1 text-xs text-muted">
+                        {labelize(asset.condition)} · Next service{' '}
+                        {nextServiceLabel(asset)} · {asset.openIssues ?? 0} open
                       </p>
                     </div>
                     <StatusPill status={asset.status} />
@@ -246,11 +309,13 @@ export default function AssetsPage() {
                 </Link>
               ))}
             </div>
+            <p className="border-t border-border px-5 py-3 text-xs text-muted">
+              Showing {assets.length} of{' '}
+              {assetsQuery.data?.pagination.total ?? assets.length} assets
+            </p>
           </>
         )}
       </div>
-
-      {drawerOpen && <AssetFormDrawer onClose={() => setDrawerOpen(false)} />}
     </div>
   );
 }

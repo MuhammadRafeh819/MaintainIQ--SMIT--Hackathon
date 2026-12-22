@@ -20,6 +20,7 @@ export const reportIssueSchema = z.object({
   // Reporter feeling, not the final priority — admin/AI decide that.
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
   reporterName: optionalText(100),
+  reporterType: z.enum(['Teacher', 'Student', 'Staff', 'Visitor']).optional(),
   reporterContact: optionalText(100),
   // AI suggestion shown in the wizard review step (validated, stored
   // as suggestion only — human category/priority stay authoritative).
@@ -44,7 +45,7 @@ export const listIssuesSchema = z.object({
   category: z.enum(ISSUE_CATEGORIES).optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   assetId: z.string().uuid().optional(),
-  assignedToId: z.string().uuid().optional(),
+  assignedToId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -57,6 +58,20 @@ export const transitionIssueSchema = z.object({
   status: z.enum(ISSUE_STATUSES),
   note: optionalText(1000),
   resolutionNotes: optionalText(2000),
+  maintenance: z
+    .object({
+      findings: z.string().trim().max(2000).optional(),
+      workPerformed: z.string().trim().max(2000).optional(),
+      partsUsed: optionalText(500),
+      cost: z.coerce.number().min(0, 'Cost cannot be negative').max(10000000).optional(),
+      timeSpentMinutes: z.coerce.number().int().min(0).max(10080).optional(),
+      finalCondition: z
+        .enum(['EXCELLENT', 'GOOD', 'FAIR', 'POOR', 'DAMAGED'])
+        .optional(),
+      performedAt: z.string().optional(),
+      nextServiceDate: z.string().optional(),
+    })
+    .optional(),
 });
 
 export const triageIssueSchema = z.object({

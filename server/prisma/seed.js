@@ -7,12 +7,12 @@ const prisma = new PrismaClient();
 // Seeds the first admin (invite-only system needs a starting point) and a
 // demo technician for role testing. Credentials come from .env with dev
 // defaults — change them before any real deployment.
-async function upsertUser({ name, email, password, role }) {
+async function upsertUser({ name, email, password, role, speciality }) {
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await prisma.user.upsert({
     where: { email },
-    update: { name, role, isActive: true },
-    create: { name, email, passwordHash, role },
+    update: { name, role, speciality, isActive: true },
+    create: { name, email, passwordHash, role, speciality },
   });
   console.log(`Seeded ${role}: ${user.email}`);
 }
@@ -108,6 +108,7 @@ async function main() {
     email: techEmail,
     password: process.env.SEED_TECH_PASSWORD || 'Tech@12345',
     role: 'TECHNICIAN',
+    speciality: 'General',
   });
   await seedAssets(adminEmail, techEmail);
 }

@@ -11,6 +11,8 @@ import publicRoutes from './modules/public/public.routes.js';
 import issuesRoutes from './modules/issues/issues.routes.js';
 import maintenanceRoutes from './modules/maintenance/maintenance.routes.js';
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
+import settingsRoutes from './modules/settings/settings.routes.js';
+import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import { uploadsDir } from './middleware/upload.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { logger } from './lib/logger.js';
@@ -46,6 +48,8 @@ app.use('/api/v1/public', publicRoutes);
 app.use('/api/v1/issues', issuesRoutes);
 app.use('/api/v1/maintenance', maintenanceRoutes);
 app.use('/api/v1/dashboard', dashboardRoutes);
+app.use('/api/v1/settings', settingsRoutes);
+app.use('/api/v1/analytics', analyticsRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

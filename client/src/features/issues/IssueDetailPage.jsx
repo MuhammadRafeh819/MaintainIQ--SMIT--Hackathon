@@ -15,15 +15,27 @@ import {
 import { AppSelect } from '../../components/ui/select.jsx';
 import { toast } from 'sonner';
 import StatusPill from '../../components/shared/StatusPill.jsx';
+import PriorityPill from '../../components/shared/PriorityPill.jsx';
+import { ASSET_CONDITIONS } from '../../lib/constants.js';
 
 const FLOW = [
   'REPORTED',
   'ASSIGNED',
   'INSPECTION_STARTED',
   'MAINTENANCE_IN_PROGRESS',
+  'WAITING_FOR_PARTS',
   'RESOLVED',
   'CLOSED',
 ];
+const FLOW_LABELS = {
+  REPORTED: 'Reported',
+  ASSIGNED: 'Assigned',
+  INSPECTION_STARTED: 'Inspection',
+  MAINTENANCE_IN_PROGRESS: 'Maintenance',
+  WAITING_FOR_PARTS: 'Waiting for Parts',
+  RESOLVED: 'Resolved',
+  CLOSED: 'Closed',
+};
 const TECHNICIAN_TARGETS = [
   'INSPECTION_STARTED',
   'MAINTENANCE_IN_PROGRESS',
@@ -40,6 +52,17 @@ export default function IssueDetailPage() {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState('');
+  const [record, setRecord] = useState({
+    findings: '',
+    workPerformed: '',
+    partsUsed: '',
+    cost: '',
+    timeSpentMinutes: '',
+    finalCondition: 'GOOD',
+    performedAt: new Date().toISOString().slice(0, 10),
+    nextServiceDate: '',
+  });
+  const [recordErrors, setRecordErrors] = useState({});
   const [actionError, setActionError] = useState('');
 
   const issueQuery = useQuery({
@@ -78,7 +101,25 @@ export default function IssueDetailPage() {
         status,
         note: note || undefined,
         resolutionNotes:
-          status === 'RESOLVED' ? resolutionNotes : undefined,
+          status === 'RESOLVED'
+            ? resolutionNotes || record.workPerformed
+            : undefined,
+        maintenance:
+          status === 'RESOLVED'
+            ? {
+                findings: record.findings,
+                workPerformed: record.workPerformed,
+                partsUsed: record.partsUsed || undefined,
+                cost: record.cost === '' ? undefined : Number(record.cost),
+                timeSpentMinutes:
+                  record.timeSpentMinutes === ''
+                    ? undefined
+                    : Number(record.timeSpentMinutes),
+                finalCondition: record.finalCondition,
+                performedAt: record.performedAt,
+                nextServiceDate: record.nextServiceDate || undefined,
+              }
+            : undefined,
       }),
     onSuccess: () => { invalidate(); toast.success('Status updated'); },
     onError,
@@ -121,11 +162,27 @@ export default function IssueDetailPage() {
     return isAssignee && TECHNICIAN_TARGETS.includes(target);
   });
   const flowIndex =
-    issue.status === 'WAITING_FOR_PARTS'
-      ? FLOW.indexOf('MAINTENANCE_IN_PROGRESS')
-      : issue.status === 'REOPENED'
-        ? FLOW.indexOf('REPORTED')
-        : FLOW.indexOf(issue.status);
+    issue.status === 'REOPENED'
+      ? FLOW.indexOf('REPORTED')
+      : FLOW.indexOf(issue.status);
+  const canResolve = allowed.includes('RESOLVED');
+  const validateRecord = () => {
+    const errs = {};
+    if (!record.findings.trim()) errs.findings = 'Inspection findings are required';
+    if (!record.workPerformed.trim())
+      errs.workPerformed = 'Work performed is required';
+    if (record.cost !== '' && Number(record.cost) < 0)
+      errs.cost = 'Cost cannot be negative';
+    if (
+      record.nextServiceDate &&
+      record.performedAt &&
+      record.nextServiceDate < record.performedAt
+    )
+      errs.nextServiceDate =
+        'Next service cannot be before the completion date';
+    setRecordErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
   const busy = assign.isPending || transition.isPending || triage.isPending || aiTriage.isPending;
 
   return (
@@ -141,12 +198,14 @@ export default function IssueDetailPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold">{issue.title}</h1>
+            <PriorityPill priority={issue.priority} />
             <StatusPill status={issue.status} />
           </div>
           <p className="mt-1 text-sm text-muted">
             <span className="font-mono font-semibold">{issue.issueNumber}</span>{' '}
-            · {issue.category} · Priority {labelize(issue.priority)} ·
-            Reported {timeAgo(issue.createdAt)}
+            · {issue.asset.name} (
+            <span className="font-mono">{issue.asset.code}</span>) ·{' '}
+            {issue.asset.location} · Reported {timeAgo(issue.createdAt)}
           </p>
         </div>
       </div>
@@ -171,7 +230,7 @@ export default function IssueDetailPage() {
                     i === flowIndex ? 'font-semibold text-brand-700' : 'text-muted'
                   }`}
                 >
-                  {labelize(status)}
+                  {FLOW_LABELS[status]}
                 </span>
               </div>
               {i < FLOW.length - 1 && (
@@ -197,8 +256,18 @@ export default function IssueDetailPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
           <div className="rounded-xl border border-border bg-card p-5">
-            <h3 className="font-semibold">Report</h3>
-            <p className="mt-2 text-sm leading-relaxed">{issue.description}</p>
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold">Reporter’s words</h3>
+              <span className="text-xs text-muted">via QR public page</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {issue.reporterName || 'Anonymous'}
+              {issue.reporterType ? ` (${issue.reporterType.toLowerCase()})` : ''}{' '}
+              · {timeAgo(issue.createdAt)}
+            </p>
+            <blockquote className="mt-3 border-l-4 border-brand-700 bg-surface px-4 py-3 text-sm leading-relaxed italic">
+              “{issue.description}”
+            </blockquote>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div>
                 <p className="text-muted">Reporter</p>
@@ -249,8 +318,177 @@ export default function IssueDetailPage() {
             )}
           </div>
 
+          {canResolve && (
+            <div className="rounded-xl border border-border bg-card p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold">Maintenance record</h3>
+                <span className="text-xs font-medium text-amber-700">
+                  Required before resolving
+                </span>
+              </div>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="text-sm font-medium">
+                    Inspection findings *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={record.findings}
+                    onChange={(e) =>
+                      setRecord({ ...record, findings: e.target.value })
+                    }
+                    placeholder="What did you find on inspection?"
+                    className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                  />
+                  {recordErrors.findings && (
+                    <p className="mt-1 text-xs text-danger">
+                      {recordErrors.findings}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Work performed *</label>
+                  <textarea
+                    rows={3}
+                    value={record.workPerformed}
+                    onChange={(e) =>
+                      setRecord({ ...record, workPerformed: e.target.value })
+                    }
+                    placeholder="What was repaired or replaced? How was it tested?"
+                    className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                  />
+                  {recordErrors.workPerformed && (
+                    <p className="mt-1 text-xs text-danger">
+                      {recordErrors.workPerformed}
+                    </p>
+                  )}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-sm font-medium">Parts used</label>
+                    <input
+                      value={record.partsUsed}
+                      onChange={(e) =>
+                        setRecord({ ...record, partsUsed: e.target.value })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">
+                      Total cost (PKR)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={record.cost}
+                      onChange={(e) =>
+                        setRecord({ ...record, cost: e.target.value })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                    />
+                    {recordErrors.cost && (
+                      <p className="mt-1 text-xs text-danger">
+                        {recordErrors.cost}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">
+                      Time spent (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={record.timeSpentMinutes}
+                      onChange={(e) =>
+                        setRecord({
+                          ...record,
+                          timeSpentMinutes: e.target.value,
+                        })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Final condition</label>
+                    <AppSelect
+                      className="mt-1.5"
+                      value={record.finalCondition}
+                      onValueChange={(v) =>
+                        setRecord({ ...record, finalCondition: v })
+                      }
+                      options={ASSET_CONDITIONS.map((c) => ({
+                        value: c,
+                        label: labelize(c),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">
+                      Completion date
+                    </label>
+                    <input
+                      type="date"
+                      value={record.performedAt}
+                      onChange={(e) =>
+                        setRecord({ ...record, performedAt: e.target.value })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">
+                      Next service date
+                    </label>
+                    <input
+                      type="date"
+                      value={record.nextServiceDate}
+                      onChange={(e) =>
+                        setRecord({
+                          ...record,
+                          nextServiceDate: e.target.value,
+                        })
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
+                    />
+                    {recordErrors.nextServiceDate && (
+                      <p className="mt-1 text-xs text-danger">
+                        {recordErrors.nextServiceDate}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs text-muted">
+                  Evidence: {issue.evidenceUrls?.length || 0} photo
+                  {(issue.evidenceUrls?.length || 0) === 1 ? '' : 's'} attached
+                  from the report.
+                </p>
+                {(!record.findings.trim() || !record.workPerformed.trim()) && (
+                  <p className="rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+                    <strong>Cannot resolve yet.</strong> Add inspection
+                    findings and work performed first — an issue is never
+                    resolved without a maintenance note.
+                  </p>
+                )}
+                <button
+                  onClick={() => {
+                    if (validateRecord()) transition.mutate('RESOLVED');
+                  }}
+                  disabled={busy}
+                  className="flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+                >
+                  {transition.isPending && (
+                    <LoaderCircle size={15} className="animate-spin" />
+                  )}
+                  Resolve issue
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-xl border border-border bg-card p-5">
-            <h3 className="font-semibold">Timeline</h3>
+            <h3 className="font-semibold">Issue timeline</h3>
             <ol className="mt-4">
               {(issue.history || []).map((event, i, arr) => (
                 <li key={event.id} className="relative flex gap-4 pb-5 last:pb-0">
@@ -305,11 +543,51 @@ export default function IssueDetailPage() {
                     {issue.aiSafetyWarning}
                   </p>
                 )}
-                <p className="mt-3 text-sm">
-                  Suggests{' '}
-                  <strong>{issue.aiCategory}</strong> ·{' '}
-                  <strong>{labelize(issue.aiPriority)}</strong> priority
-                </p>
+                <dl className="mt-3 space-y-1.5 text-sm">
+                  {issue.aiTitle && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-muted">Title</dt>
+                      <dd className="text-right font-medium">{issue.aiTitle}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Category</dt>
+                    <dd className="font-medium">{issue.aiCategory}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Priority</dt>
+                    <dd className="font-medium">
+                      {labelize(issue.aiPriority)}
+                    </dd>
+                  </div>
+                  {issue.aiConfidence !== null &&
+                    issue.aiConfidence !== undefined && (
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-muted">AI confidence</dt>
+                        <dd className="font-medium">{issue.aiConfidence}%</dd>
+                      </div>
+                    )}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Recurring?</dt>
+                    <dd className="font-medium">
+                      {issue.recurringCount > 1
+                        ? `Yes — ${issue.recurringCount} ${issue.category} issues on this asset`
+                        : 'No'}
+                    </dd>
+                  </div>
+                </dl>
+                {issue.aiSafeChecks?.length > 0 && (
+                  <>
+                    <p className="mt-3 text-xs font-semibold tracking-wide text-muted uppercase">
+                      Safe first checks
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-muted">
+                      {issue.aiSafeChecks.map((check) => (
+                        <li key={check}>{check}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
                 {issue.aiPossibleCauses?.length > 0 && (
                   <>
                     <p className="mt-3 text-xs font-semibold tracking-wide text-muted uppercase">
@@ -354,6 +632,33 @@ export default function IssueDetailPage() {
                 ? `Assigned to ${issue.assignedTo.name}`
                 : 'Not assigned yet'}
             </p>
+            {!issue.assignedTo &&
+              ['HIGH', 'CRITICAL'].includes(issue.priority) && (
+                <p className="mt-1 text-xs font-medium text-red-600">
+                  Critical/high issues should be owned within 1 hour
+                </p>
+              )}
+            <dl className="mt-3 space-y-1.5 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Reported by</dt>
+                <dd className="font-medium">
+                  {issue.reporterName || 'Anonymous'}
+                  {issue.reporterType ? ` (${issue.reporterType.toLowerCase()})` : ''}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Reporter contact</dt>
+                <dd className="font-medium">
+                  {issue.reporterContact || 'Hidden from public'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Asset status</dt>
+                <dd>
+                  <StatusPill status={issue.asset.status} />
+                </dd>
+              </div>
+            </dl>
             {isAdmin && !['RESOLVED', 'CLOSED'].includes(issue.status) && (
               <AppSelect
                 className="mt-3"
@@ -426,16 +731,13 @@ export default function IssueDetailPage() {
                   className="mt-3 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
                 />
                 {allowed.includes('RESOLVED') && (
-                  <textarea
-                    rows={3}
-                    value={resolutionNotes}
-                    onChange={(e) => setResolutionNotes(e.target.value)}
-                    placeholder="Resolution notes — what was done to fix it? (required to resolve)"
-                    className="mt-2 w-full rounded-lg border border-border px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
-                  />
+                  <p className="mt-2 text-xs text-muted">
+                    Resolve from the maintenance record form — findings and
+                    work performed are required.
+                  </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {allowed.map((target) => (
+                  {allowed.filter((t) => t !== 'RESOLVED').map((target) => (
                     <button
                       key={target}
                       disabled={busy}

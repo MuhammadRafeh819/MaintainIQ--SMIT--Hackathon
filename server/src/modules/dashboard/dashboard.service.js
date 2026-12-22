@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { OPEN_ISSUE_STATUSES } from '../issues/issues.constants.js';
+import { healthScore, healthLabel } from '../assets/health.js';
 
 const groupCount = (rows, key) =>
   Object.fromEntries(rows.map((row) => [row[key], row._count._all]));
@@ -103,6 +104,64 @@ export async function getSummary(user) {
   const unassigned = await prisma.issue.count({
     where: { status: { in: OPEN_ISSUE_STATUSES }, assignedToId: null },
   });
+  const criticalUnassignedCount = await prisma.issue.count({
+    where: {
+      status: { in: OPEN_ISSUE_STATUSES },
+      assignedToId: null,
+      priority: { in: ['HIGH', 'CRITICAL'] },
+    },
+  });
+  const overdueCount = await prisma.asset.count({
+    where: { status: { not: 'RETIRED' }, nextServiceDate: { lt: today } },
+  });
+  const reportedToday = await prisma.issue.count({
+    where: { createdAt: { gte: today } },
+  });
+  const outOfServiceAssets = await prisma.asset.findMany({
+    where: { status: 'OUT_OF_SERVICE' },
+    orderBy: { updatedAt: 'desc' },
+    take: 5,
+    select: { id: true, code: true, name: true, location: true, condition: true },
+  });
+
+  // Health watch list: lowest health scores from real fields.
+  const since90 = new Date(Date.now() - 90 * 86400000);
+  const watchAssets = await prisma.asset.findMany({
+    where: { status: { not: 'RETIRED' } },
+    select: {
+      id: true, code: true, name: true, location: true,
+      status: true, condition: true, nextServiceDate: true,
+      issues: {
+        select: { status: true, priority: true, createdAt: true, category: true },
+      },
+    },
+  });
+  const healthWatch = watchAssets
+    .map((asset) => {
+      const open = asset.issues.filter((i) =>
+        OPEN_ISSUE_STATUSES.includes(i.status),
+      );
+      const recent = asset.issues.filter((i) => i.createdAt >= since90);
+      const score = healthScore(asset, {
+        openIssues: open.length,
+        openCritical: open.filter((i) => i.priority === 'CRITICAL').length,
+        recentIssues: recent.length,
+      });
+      return {
+        id: asset.id, code: asset.code, name: asset.name,
+        location: asset.location, status: asset.status,
+        health: score, healthLabel: healthLabel(score),
+        recentIssues: recent.length,
+      };
+    })
+    .sort((a, b) => a.health - b.health)
+    .slice(0, 4);
+  const repeatAsset = [...healthWatch]
+    .filter((a) => a.recentIssues >= 3)
+    .sort((a, b) => b.recentIssues - a.recentIssues)[0];
+  const aiInsight = repeatAsset
+    ? `${repeatAsset.name} failed ${repeatAsset.recentIssues}x in 90 days — replacement / root-cause review recommended.`
+    : null;
 
   // Issues reported per day, last 14 days (analytics spark-bars).
   const perDay = Array.from({ length: 14 }, (_, i) => {
@@ -134,7 +193,9 @@ export async function getSummary(user) {
       outOfService: assetsByStatus.OUT_OF_SERVICE || 0,
       openIssues,
       unassigned,
-      overdueService: overdueAssets.length,
+      overdueService: overdueCount,
+      criticalUnassigned: criticalUnassignedCount,
+      reportedToday,
       dueSoonService: dueSoonCount,
       myOpenIssues: myOpenCount,
       maintenanceCostTotal: Number(maintenanceCost._sum.cost || 0),
@@ -156,5 +217,13 @@ export async function getSummary(user) {
       asset: event.asset,
     })),
     issuesPerDay: perDay,
+    outOfServiceAssets,
+    healthWatch,
+    aiInsight,
+    badges: {
+      criticalUnassigned: criticalUnassignedCount,
+      openIssues,
+      overdueService: overdueCount,
+    },
   };
 }
