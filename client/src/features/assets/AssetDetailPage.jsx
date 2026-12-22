@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, CalendarClock, ClipboardList, HeartPulse, Pencil, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
@@ -100,29 +100,85 @@ export default function AssetDetailPage() {
             {asset.code} · {asset.category} · {asset.location}
           </p>
         </div>
-        {user?.role === 'ADMIN' && (
-          <div className="flex gap-2">
-            {asset.status !== 'RETIRED' && (
-              <button
-                onClick={() => setRetireOpen(true)}
-                className="rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-red-300 hover:text-danger"
-              >
-                Retire
-              </button>
-            )}
-            <button
-              onClick={() => setEditOpen(true)}
+        <div className="flex gap-2">
+          {asset.status !== 'RETIRED' && (
+            <Link
+              to={`/a/${asset.publicId}/report`}
               className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
             >
-              <Pencil size={15} /> Edit
-            </button>
-          </div>
-        )}
+              <TriangleAlert size={15} /> Report issue
+            </Link>
+          )}
+          {user?.role === 'ADMIN' && (
+            <>
+              <button
+                onClick={() => setEditOpen(true)}
+                className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
+              >
+                <Pencil size={15} /> Edit
+              </button>
+              {asset.status !== 'RETIRED' && (
+                <button
+                  onClick={() => setRetireOpen(true)}
+                  className="rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-red-300 hover:text-danger"
+                >
+                  Retire
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-5">
+      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[
+          {
+            icon: HeartPulse,
+            label: 'Condition',
+            value: labelize(asset.condition),
+            hint: labelize(asset.status),
+          },
+          {
+            icon: ClipboardList,
+            label: 'Open issues',
+            value: (issuesQuery.data?.issues || []).filter(
+              (i) => !['RESOLVED', 'CLOSED'].includes(i.status),
+            ).length,
+            hint: `${(issuesQuery.data?.issues || []).length} total reported`,
+          },
+          {
+            icon: CalendarClock,
+            label: 'Last service',
+            value: formatDate(asset.lastServiceDate) || '—',
+            hint: asset.assignedTechnician?.name || 'Unassigned',
+          },
+          {
+            icon: CalendarClock,
+            label: 'Next service',
+            value: formatDate(asset.nextServiceDate) || '—',
+            hint:
+              asset.nextServiceDate &&
+              new Date(asset.nextServiceDate) < new Date()
+                ? 'Overdue'
+                : 'Scheduled',
+          },
+        ].map(({ icon: Icon, label, value, hint }) => (
+          <div
+            key={label}
+            className="rounded-xl border border-border bg-card p-5"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted">{label}</p>
+              <Icon size={18} className="text-brand-700" />
+            </div>
+            <p className="mt-2 text-2xl font-bold">{value}</p>
+            <p className="mt-1 text-xs text-muted">{hint}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
-          <QrCard asset={asset} />
 
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-center justify-between">
@@ -156,33 +212,6 @@ export default function AssetDetailPage() {
               </ol>
             )}
           </div>
-        </div>
-
-        <div className="space-y-4 lg:col-span-2">
-          <div className="rounded-xl border border-border bg-card p-5">
-            <h3 className="font-semibold">Details</h3>
-            <div className="mt-2">
-              <DetailRow label="Location" value={asset.location} />
-              <DetailRow label="Model" value={asset.model} />
-              <DetailRow label="Serial Number" value={asset.serialNumber} mono />
-              <DetailRow label="Condition" value={labelize(asset.condition)} />
-              <DetailRow
-                label="Assigned To"
-                value={asset.assignedTechnician?.name || 'Unassigned'}
-              />
-              <DetailRow label="Last Service" value={formatDate(asset.lastServiceDate)} />
-              <DetailRow label="Next Service" value={formatDate(asset.nextServiceDate)} />
-              <DetailRow label="Registered" value={formatDate(asset.createdAt)} />
-              <DetailRow label="Last Updated" value={timeAgo(asset.updatedAt)} />
-            </div>
-            {asset.notes && (
-              <div className="mt-4">
-                <p className="text-sm text-muted">Internal Notes</p>
-                <p className="mt-1 text-sm">{asset.notes}</p>
-              </div>
-            )}
-          </div>
-
           <div className="rounded-xl border border-border bg-card p-5">
             <h3 className="font-semibold">Issues for this Asset</h3>
             {(issuesQuery.data?.issues || []).length === 0 ? (
@@ -253,6 +282,34 @@ export default function AssetDetailPage() {
               </div>
             )}
           </div>
+        </div>
+
+        <div className="space-y-4 lg:col-span-2">
+          <QrCard asset={asset} compact />
+          <div className="rounded-xl border border-border bg-card p-5">
+            <h3 className="font-semibold">Overview</h3>
+            <div className="mt-2">
+              <DetailRow label="Location" value={asset.location} />
+              <DetailRow label="Model" value={asset.model} />
+              <DetailRow label="Serial Number" value={asset.serialNumber} mono />
+              <DetailRow label="Condition" value={labelize(asset.condition)} />
+              <DetailRow
+                label="Assigned To"
+                value={asset.assignedTechnician?.name || 'Unassigned'}
+              />
+              <DetailRow label="Last Service" value={formatDate(asset.lastServiceDate)} />
+              <DetailRow label="Next Service" value={formatDate(asset.nextServiceDate)} />
+              <DetailRow label="Registered" value={formatDate(asset.createdAt)} />
+              <DetailRow label="Last Updated" value={timeAgo(asset.updatedAt)} />
+            </div>
+            {asset.notes && (
+              <div className="mt-4">
+                <p className="text-sm text-muted">Internal Notes</p>
+                <p className="mt-1 text-sm">{asset.notes}</p>
+              </div>
+            )}
+          </div>
+
         </div>
       </div>
 

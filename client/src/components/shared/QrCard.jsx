@@ -22,7 +22,7 @@ export function useQrDataUrl(text, size = 320) {
   return dataUrl;
 }
 
-export default function QrCard({ asset }) {
+export default function QrCard({ asset, compact = false }) {
   const url = publicAssetUrl(asset.publicId);
   const qr = useQrDataUrl(url);
   const [copied, setCopied] = useState(false);
@@ -74,7 +74,7 @@ export default function QrCard({ asset }) {
 
       <div className="mt-4 flex flex-col items-center">
         {qr ? (
-          <img src={qr} alt={`QR code for ${asset.code}`} className="h-44 w-44" />
+          <img src={qr} alt={`QR code for ${asset.code}`} className={compact ? "h-32 w-32" : "h-44 w-44"} />
         ) : (
           <div className="flex h-44 w-44 items-center justify-center text-sm text-muted">
             Generating QR…

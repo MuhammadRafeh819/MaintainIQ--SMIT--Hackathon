@@ -1,28 +1,24 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarClock,
   CircleAlert,
   ClipboardList,
   OctagonAlert,
-  Package,
+  Plus,
+  Printer,
   TriangleAlert,
 } from 'lucide-react';
-import { Skeleton } from '../../components/ui/skeleton.jsx';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
+import { AppSelect } from '../../components/ui/select.jsx';
 
+// Action-first dashboard (prototype screen 03): every number is a
+// queue with a next action. No decorative charts — analytics live
+// on their own screen later.
 function Kpi({ icon: Icon, label, value, hint, tone = 'text-brand-700', to }) {
   const body = (
     <div className="rounded-xl border border-border bg-card p-5 transition hover:border-brand-700">
@@ -37,26 +33,29 @@ function Kpi({ icon: Icon, label, value, hint, tone = 'text-brand-700', to }) {
   return to ? <Link to={to}>{body}</Link> : body;
 }
 
-function BarRow({ label, count, max }) {
-  return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="w-36 shrink-0 truncate text-muted">{label}</span>
-      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface">
-        <div
-          className="h-full rounded-full bg-brand-700"
-          style={{ width: `${max ? Math.max(4, (count / max) * 100) : 0}%` }}
-        />
-      </div>
-      <span className="w-8 text-right font-semibold">{count}</span>
-    </div>
-  );
-}
-
 export default function DashboardPage() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const isAdmin = user?.role === 'ADMIN';
+
   const query = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => api.get('/dashboard/summary'),
+  });
+  const technicians = useQuery({
+    queryKey: ['technicians'],
+    queryFn: () => api.get('/users/technicians'),
+    enabled: isAdmin,
+  });
+  const assign = useMutation({
+    mutationFn: ({ issueId, assignedToId }) =>
+      api.patch(`/issues/${issueId}/assign`, { assignedToId }),
+    onSuccess: () => {
+      toast.success('Technician assigned');
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['issues'] });
+    },
+    onError: (err) => toast.error(err.message),
   });
 
   if (query.isPending) {
@@ -88,62 +87,91 @@ export default function DashboardPage() {
   const data = query.data;
   const { kpis } = data;
   const firstName = user?.name?.split(' ')[0] || '';
-  const categoryMax = Math.max(0, ...Object.values(data.issuesByCategory));
+  const hour = new Date().getHours();
+  const greeting =
+    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const today = new Date().toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const operationalPct = kpis.totalAssets
+    ? Math.round((kpis.operational / kpis.totalAssets) * 100)
+    : 0;
+  const needsDecision =
+    data.criticalUnassigned.length > 0 || data.overdueAssets.length > 0;
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
-      <h1 className="text-2xl font-bold">
-        {user?.role === 'ADMIN'
-          ? 'Operations Dashboard'
-          : `Assalam-o-Alaikum, ${firstName}`}
-      </h1>
-      <p className="mt-1 text-sm text-muted">
-        {user?.role === 'ADMIN'
-          ? 'What needs attention right now, across every asset.'
-          : 'Your assigned work and what is due.'}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">
+            {greeting}, {firstName}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            {today} · What needs your decision right now.
+          </p>
+        </div>
+        {isAdmin && (
+          <div className="flex gap-2">
+            <Link
+              to="/assets"
+              className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
+            >
+              <Printer size={15} /> QR labels
+            </Link>
+            <Link
+              to="/assets"
+              className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"
+            >
+              <Plus size={15} /> New asset
+            </Link>
+          </div>
+        )}
+      </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Kpi
-          icon={Package}
-          label="Total Assets"
-          value={kpis.totalAssets}
-          hint={`${kpis.operational} operational`}
-          to="/assets"
-        />
-        <Kpi
-          icon={TriangleAlert}
-          label="Open Issues"
-          value={kpis.openIssues}
-          hint={`${kpis.unassigned} unassigned`}
-          tone="text-amber-600"
+          icon={CircleAlert}
+          label="Critical & unassigned"
+          value={data.criticalUnassigned.length}
+          hint={`${kpis.unassigned} unassigned in total`}
+          tone="text-red-600"
           to="/issues"
         />
         <Kpi
           icon={CalendarClock}
-          label="Overdue Service"
+          label="Service overdue"
           value={kpis.overdueService}
           hint={`${kpis.dueSoonService} due in 7 days`}
-          tone="text-red-600"
+          tone="text-amber-600"
           to="/schedule"
         />
-        {user?.role === 'ADMIN' ? (
+        <Kpi
+          icon={TriangleAlert}
+          label="Open issues"
+          value={kpis.openIssues}
+          hint={
+            kpis.avgResolutionHours !== null
+              ? `Avg resolution ${kpis.avgResolutionHours}h`
+              : 'No resolutions yet'
+          }
+          tone="text-amber-600"
+          to="/issues"
+        />
+        {isAdmin ? (
           <Kpi
-            icon={OctagonAlert}
-            label="Out of Service"
-            value={kpis.outOfService}
-            hint={
-              kpis.avgResolutionHours !== null
-                ? `Avg resolution ${kpis.avgResolutionHours}h`
-                : 'No resolutions yet'
-            }
-            tone="text-red-600"
+            icon={ClipboardList}
+            label="Assets operational"
+            value={`${operationalPct}%`}
+            hint={`${kpis.operational} of ${kpis.totalAssets} assets`}
             to="/assets"
           />
         ) : (
           <Kpi
             icon={ClipboardList}
-            label="My Open Issues"
+            label="My open issues"
             value={kpis.myOpenIssues}
             hint="Assigned to you"
             to="/my-work"
@@ -151,149 +179,75 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {(data.criticalUnassigned.length > 0 || data.overdueAssets.length > 0) && (
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          {data.criticalUnassigned.length > 0 && (
-            <div className="rounded-xl border border-red-200 bg-card p-5">
-              <h2 className="flex items-center gap-2 font-semibold text-red-700">
-                <CircleAlert size={18} /> High priority, unassigned
-              </h2>
-              <div className="mt-3 space-y-2">
-                {data.criticalUnassigned.map((issue) => (
-                  <Link
-                    key={issue.id}
-                    to={`/issues/${issue.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5 transition hover:border-red-300"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{issue.title}</p>
-                      <p className="text-xs text-muted">
-                        {issue.asset.name} · {issue.asset.location} ·{' '}
-                        {timeAgo(issue.createdAt)}
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
-                      {labelize(issue.priority)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {data.overdueAssets.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-card p-5">
-              <h2 className="flex items-center gap-2 font-semibold text-amber-700">
-                <CalendarClock size={18} /> Overdue for service
-              </h2>
-              <div className="mt-3 space-y-2">
-                {data.overdueAssets.map((asset) => (
-                  <Link
-                    key={asset.id}
-                    to={`/assets/${asset.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5 transition hover:border-amber-300"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{asset.name}</p>
-                      <p className="text-xs text-muted">
-                        <span className="font-mono">{asset.code}</span> ·{' '}
-                        {asset.location}
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold whitespace-nowrap text-red-600">
-                      Due {formatDate(asset.nextServiceDate)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
           <div className="rounded-xl border border-border bg-card p-5">
-            <h2 className="font-semibold">Issues reported — last 14 days</h2>
-            <div className="mt-4 h-40">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={data.issuesPerDay.map((d) => ({
-                    ...d,
-                    label: formatDate(d.date),
-                  }))}
-                  margin={{ top: 6, right: 6, bottom: 0, left: -22 }}
+            <h2 className="font-semibold">Needs your decision</h2>
+            {!needsDecision && (
+              <p className="mt-3 text-sm text-muted">
+                All clear — no critical unassigned issues and no overdue
+                service.
+              </p>
+            )}
+            <div className="mt-3 space-y-2">
+              {data.criticalUnassigned.map((issue) => (
+                <div
+                  key={issue.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 px-3.5 py-2.5"
                 >
-                  <defs>
-                    <linearGradient id="issuesFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#0f766e" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="#0f766e" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: '#6b7280' }}
-                    tickLine={false}
-                    axisLine={false}
-                    interval={2}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#6b7280' }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <Tooltip
-                    formatter={(value) => [value, 'Issues']}
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: '1px solid #e5e7eb',
-                      fontSize: 13,
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="count"
-                    stroke="#0f766e"
-                    strokeWidth={2.5}
-                    fill="url(#issuesFill)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+                  <Link to={`/issues/${issue.id}`} className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{issue.title}</p>
+                    <p className="text-xs text-muted">
+                      {issue.asset.name} · {issue.asset.location} ·{' '}
+                      {timeAgo(issue.createdAt)}
+                    </p>
+                  </Link>
+                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+                    {labelize(issue.priority)}
+                  </span>
+                  {isAdmin && (
+                    <div className="w-44">
+                      <AppSelect
+                        value=""
+                        placeholder="Assign technician"
+                        disabled={assign.isPending}
+                        onValueChange={(assignedToId) =>
+                          assign.mutate({ issueId: issue.id, assignedToId })
+                        }
+                        options={(
+                          technicians.data?.technicians || []
+                        ).map((t) => ({ value: t.id, label: t.name }))}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+              {data.overdueAssets.map((asset) => (
+                <Link
+                  key={asset.id}
+                  to={`/assets/${asset.id}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 px-3.5 py-2.5 transition hover:border-amber-300"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {asset.name} — service overdue
+                    </p>
+                    <p className="text-xs text-muted">
+                      <span className="font-mono">{asset.code}</span> ·{' '}
+                      {asset.location}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold whitespace-nowrap text-red-600">
+                    Due {formatDate(asset.nextServiceDate)}
+                  </span>
+                </Link>
+              ))}
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-5">
-            <h2 className="font-semibold">Issues by category</h2>
-            <div className="mt-4 space-y-2.5">
-              {Object.entries(data.issuesByCategory)
-                .sort((a, b) => b[1] - a[1])
-                .map(([category, count]) => (
-                  <BarRow
-                    key={category}
-                    label={category}
-                    count={count}
-                    max={categoryMax}
-                  />
-                ))}
-              {categoryMax === 0 && (
-                <p className="text-sm text-muted">No issues reported yet.</p>
-              )}
-            </div>
-            <p className="mt-4 border-t border-border pt-3 text-sm text-muted">
-              Total maintenance cost recorded:{' '}
-              <strong className="text-ink">
-                PKR {kpis.maintenanceCostTotal.toLocaleString()}
-              </strong>
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-4 lg:col-span-2">
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Recent Issues</h2>
+              <h2 className="font-semibold">Recent issues</h2>
               <Link to="/issues" className="text-xs font-medium text-brand-700">
                 View all
               </Link>
@@ -319,9 +273,29 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
+        </div>
+
+        <div className="space-y-4 lg:col-span-2">
+          <div className="rounded-xl border border-border bg-card p-5">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <OctagonAlert size={18} className="text-red-600" /> Out of service
+            </h2>
+            <p className="mt-2 text-3xl font-bold">{kpis.outOfService}</p>
+            <p className="mt-1 text-xs text-muted">
+              {kpis.outOfService === 0
+                ? 'Every asset is in service.'
+                : 'Assets currently not usable.'}
+            </p>
+            <Link
+              to="/assets"
+              className="mt-3 inline-block text-xs font-medium text-brand-700"
+            >
+              Open asset registry
+            </Link>
+          </div>
 
           <div className="rounded-xl border border-border bg-card p-5">
-            <h2 className="font-semibold">Recent Activity</h2>
+            <h2 className="font-semibold">Recent activity</h2>
             <ol className="mt-3">
               {data.recentActivity.map((event, i, arr) => (
                 <li key={event.id} className="relative flex gap-3.5 pb-4 last:pb-0">
@@ -346,6 +320,12 @@ export default function DashboardPage() {
                 <p className="text-sm text-muted">Nothing yet.</p>
               )}
             </ol>
+            <p className="mt-4 border-t border-border pt-3 text-sm text-muted">
+              Maintenance cost recorded:{' '}
+              <strong className="text-ink">
+                PKR {kpis.maintenanceCostTotal.toLocaleString()}
+              </strong>
+            </p>
           </div>
         </div>
       </div>
