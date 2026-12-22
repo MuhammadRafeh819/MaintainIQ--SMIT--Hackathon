@@ -46,6 +46,7 @@ export async function reportIssue(publicId, data, evidenceUrls) {
         description: data.description,
         category: data.category,
         priority: data.severity,
+        reporterUrgency: data.reporterUrgency ?? data.severity,
         reporterName: data.reporterName,
         reporterType: data.reporterType,
         reporterContact: data.reporterContact,
@@ -182,7 +183,15 @@ export async function getIssue(id) {
   const recurringCount = await prisma.issue.count({
     where: { assetId: issue.assetId, category: issue.category },
   });
-  return { ...issue, recurringCount };
+  return {
+    ...issue,
+    // Null technician = external vendor; say so, never invent a name.
+    maintenanceRecords: issue.maintenanceRecords.map((record) => ({
+      ...record,
+      performedBy: record.technician?.name ?? 'External vendor',
+    })),
+    recurringCount,
+  };
 }
 
 // ---------- Phase 5: workflow ----------
@@ -315,14 +324,28 @@ export async function transitionIssue(actor, id, { status, note, resolutionNotes
         cost: 'Cost cannot be negative',
       });
     }
+    const performedAt = maintenance.performedAt
+      ? new Date(maintenance.performedAt)
+      : new Date();
+    const nextServiceDate = maintenance.nextServiceDate
+      ? new Date(maintenance.nextServiceDate)
+      : null;
     if (
-      maintenance.nextServiceDate &&
-      maintenance.performedAt &&
-      new Date(maintenance.nextServiceDate) < new Date(maintenance.performedAt)
+      Number.isNaN(performedAt.getTime()) ||
+      (nextServiceDate && Number.isNaN(nextServiceDate.getTime()))
     ) {
-      throw ApiError.badRequest('Next service cannot be before completion', {
-        nextServiceDate: 'Next service cannot be before the completion date',
+      throw ApiError.badRequest('Invalid service date', {
+        nextServiceDate: 'Use a valid date',
       });
+    }
+    if (nextServiceDate && nextServiceDate <= performedAt) {
+      throw ApiError.badRequest(
+        'Next service must be after the completion date',
+        {
+          nextServiceDate:
+            'Next service must be after the completion date',
+        },
+      );
     }
   }
 
@@ -342,6 +365,15 @@ export async function transitionIssue(actor, id, { status, note, resolutionNotes
       include: issueInclude,
     });
     if (status === 'RESOLVED' && maintenance) {
+      const performedAt = maintenance.performedAt
+        ? new Date(maintenance.performedAt)
+        : new Date();
+      // Same rule as recording service directly: next date as given,
+      // else performed + 90 days, and the asset schedule always
+      // moves (a repair must clear a stale overdue date).
+      const nextServiceDate = maintenance.nextServiceDate
+        ? new Date(maintenance.nextServiceDate)
+        : new Date(performedAt.getTime() + 90 * 24 * 60 * 60 * 1000);
       await tx.maintenanceRecord.create({
         data: {
           assetId: issue.assetId,
@@ -355,30 +387,20 @@ export async function transitionIssue(actor, id, { status, note, resolutionNotes
           cost: maintenance.cost ?? null,
           timeSpentMinutes: maintenance.timeSpentMinutes ?? null,
           finalCondition: maintenance.finalCondition || null,
-          performedAt: maintenance.performedAt
-            ? new Date(maintenance.performedAt)
-            : new Date(),
-          nextServiceDate: maintenance.nextServiceDate
-            ? new Date(maintenance.nextServiceDate)
-            : null,
+          performedAt,
+          nextServiceDate,
         },
       });
-      if (maintenance.finalCondition || maintenance.nextServiceDate) {
-        await tx.asset.update({
-          where: { id: issue.assetId },
-          data: {
-            ...(maintenance.finalCondition
-              ? { condition: maintenance.finalCondition }
-              : {}),
-            lastServiceDate: maintenance.performedAt
-              ? new Date(maintenance.performedAt)
-              : new Date(),
-            ...(maintenance.nextServiceDate
-              ? { nextServiceDate: new Date(maintenance.nextServiceDate) }
-              : {}),
-          },
-        });
-      }
+      await tx.asset.update({
+        where: { id: issue.assetId },
+        data: {
+          ...(maintenance.finalCondition
+            ? { condition: maintenance.finalCondition }
+            : {}),
+          lastServiceDate: performedAt,
+          nextServiceDate,
+        },
+      });
     }
     await syncAssetStatus(tx, issue.assetId, status, id);
     await tx.assetHistory.create({
@@ -448,11 +470,24 @@ export async function myWork(userId) {
     },
     select: { createdAt: true, resolvedAt: true },
   });
+  // Critical first, oldest first within a priority (explicit rank,
+  // not DB enum ordering).
+  const PRIORITY_RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+  issues.sort(
+    (a, b) =>
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+      a.createdAt - b.createdAt,
+  );
   return {
     issues,
     counts,
     total: issues.length,
     stats: {
+      assigned: issues.length,
+      inProgress: issues.filter((i) =>
+        ['INSPECTION_STARTED', 'MAINTENANCE_IN_PROGRESS'].includes(i.status),
+      ).length,
+      waiting: counts.WAITING_FOR_PARTS || 0,
       critical: issues.filter((i) => i.priority === 'CRITICAL').length,
       notStarted: issues.filter((i) =>
         ['REPORTED', 'ASSIGNED', 'REOPENED'].includes(i.status),

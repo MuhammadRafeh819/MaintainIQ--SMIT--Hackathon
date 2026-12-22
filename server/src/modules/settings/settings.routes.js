@@ -19,7 +19,11 @@ const updateSchema = z.object({
   romanUrduEnabled: z.boolean().optional(),
 });
 
-// Public subset: org name/message printed on labels + public page.
+// Public subset: org name/message printed on labels + public page,
+// timezone for date formatting, and the AI-summary toggle so the
+// issue page (incl. technicians, who cannot read full settings)
+// knows whether to offer the summary button. None of this is
+// sensitive. Authenticated GET / below returns the full settings.
 router.get(
   '/public',
   asyncHandler(async (req, res) => {
@@ -28,6 +32,8 @@ router.get(
       organisationName: s.organisationName,
       supportPhone: s.supportPhone,
       publicMessage: s.publicMessage,
+      timezone: s.timezone,
+      aiSummaryEnabled: s.aiSummaryEnabled,
     });
   }),
 );

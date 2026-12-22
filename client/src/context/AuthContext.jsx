@@ -3,6 +3,31 @@ import { api, setAccessToken } from '../lib/api.js';
 
 const AuthContext = createContext(null);
 
+// Single-flight bootstrap refresh, shared at module level.
+//
+// Why: React StrictMode double-invokes effects in dev, and a remount
+// can re-run this effect while the first refresh is still in flight.
+// The server ROTATES the refresh token and treats reuse of a revoked
+// token as theft — revoking every session. Two parallel
+// /auth/refresh calls with the same cookie therefore killed the
+// session on page refresh. Sharing one promise across mounts means
+// exactly one refresh request fires; every mount awaits the same one.
+//
+// The promise is cleared once it settles (StrictMode's second effect
+// runs synchronously, long before the network settles, so it still
+// joins the same flight) — a later genuine remount, e.g. after
+// logout, must not resurrect a stale resolved session.
+let bootstrapPromise = null;
+
+function bootstrapSession() {
+  if (!bootstrapPromise) {
+    bootstrapPromise = api.post('/auth/refresh').finally(() => {
+      bootstrapPromise = null;
+    });
+  }
+  return bootstrapPromise;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -15,11 +40,22 @@ export function AuthProvider({ children }) {
   // On page load the in-memory access token is gone, but the httpOnly
   // refresh cookie survives — trade it for a fresh session silently.
   useEffect(() => {
-    api
-      .post('/auth/refresh')
-      .then(applySession)
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+    let active = true;
+    bootstrapSession()
+      .then((session) => {
+        if (active) applySession(session);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        // Only the still-mounted instance resolves the loading state,
+        // and only once the shared refresh has actually settled.
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (email, password) => {
@@ -42,6 +78,7 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     await api.post('/auth/logout').catch(() => {});
+    bootstrapPromise = null;
     setAccessToken(null);
     setUser(null);
   };

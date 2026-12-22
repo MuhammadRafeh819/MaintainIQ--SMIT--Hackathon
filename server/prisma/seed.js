@@ -76,8 +76,10 @@ async function seedAssets(adminEmail, techEmail) {
       update: {},
       create: { ...data, createdById: admin?.id },
     });
+    // Every seeded asset gets its ASSET_CREATED history row, even if
+    // it already has later history (idempotent on re-seed).
     const existing = await prisma.assetHistory.count({
-      where: { assetId: asset.id },
+      where: { assetId: asset.id, action: 'ASSET_CREATED' },
     });
     if (existing === 0) {
       await prisma.assetHistory.create({

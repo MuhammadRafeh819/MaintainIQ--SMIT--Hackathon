@@ -9,6 +9,15 @@ const recordInclude = {
 
 const DEFAULT_SERVICE_INTERVAL_DAYS = 90;
 
+// technicianId is nullable: null means the work was done by an
+// external vendor (or recorded without naming a technician), never
+// a person we invent. performedBy makes that explicit for display
+// so the UI never has to guess or claim a name.
+const withPerformedBy = (record) => ({
+  ...record,
+  performedBy: record.technician?.name ?? 'External vendor',
+});
+
 export async function createMaintenance(actor, data) {
   const asset = await prisma.asset.findUnique({ where: { id: data.assetId } });
   if (!asset) throw ApiError.notFound('Asset not found');
@@ -51,17 +60,26 @@ export async function createMaintenance(actor, data) {
     select: { name: true },
   });
 
-  // Preventive service moves the schedule forward.
+  // Schema already enforces this; repeat it here so the service is
+  // safe no matter who calls it.
+  if (data.nextServiceDate && data.nextServiceDate <= data.performedAt) {
+    throw ApiError.badRequest(
+      'Next service must be after the performed date',
+      { nextServiceDate: 'Next service must be after the performed date' },
+    );
+  }
+
+  // Recording service always moves the schedule forward: next date
+  // as given, else performed + 90 days (any type — a corrective
+  // repair must also clear a stale overdue next-service date).
   const nextServiceDate =
     data.nextServiceDate ||
-    (data.type === 'PREVENTIVE'
-      ? new Date(
-          data.performedAt.getTime() +
-            DEFAULT_SERVICE_INTERVAL_DAYS * 24 * 60 * 60 * 1000,
-        )
-      : null);
+    new Date(
+      data.performedAt.getTime() +
+        DEFAULT_SERVICE_INTERVAL_DAYS * 24 * 60 * 60 * 1000,
+    );
 
-  return prisma.$transaction(async (tx) => {
+  const record = await prisma.$transaction(async (tx) => {
     const record = await tx.maintenanceRecord.create({
       data: {
         assetId: asset.id,
@@ -82,7 +100,7 @@ export async function createMaintenance(actor, data) {
       where: { id: asset.id },
       data: {
         lastServiceDate: data.performedAt,
-        ...(nextServiceDate ? { nextServiceDate } : {}),
+        nextServiceDate,
       },
     });
 
@@ -101,6 +119,7 @@ export async function createMaintenance(actor, data) {
 
     return record;
   });
+  return withPerformedBy(record);
 }
 
 export async function listMaintenance(query) {
@@ -120,7 +139,7 @@ export async function listMaintenance(query) {
   ]);
 
   return {
-    records,
+    records: records.map(withPerformedBy),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -130,8 +149,15 @@ export async function listMaintenance(query) {
   };
 }
 
-// Preventive schedule: every active asset with a service date,
-// overdue first, with due-state computed server-side.
+// Preventive schedule: every non-retired asset that has a next
+// service date (retired and no-date assets are excluded from every
+// group and count, consistently). Classification is by
+// nextServiceDate only, into mutually exclusive groups:
+//   overdue  — next service before today
+//   dueSoon  — today through +30 days
+//   upcoming — more than 30 days out
+// Summary counts are the group lengths, so counts and lists can
+// never disagree.
 export async function getSchedule() {
   const assets = await prisma.asset.findMany({
     where: { status: { not: 'RETIRED' }, nextServiceDate: { not: null } },
@@ -163,16 +189,24 @@ export async function getSchedule() {
       ...asset,
       daysUntil,
       dueState:
-        daysUntil < 0 ? 'OVERDUE' : daysUntil <= 7 ? 'DUE_SOON' : 'UPCOMING',
+        daysUntil < 0 ? 'OVERDUE' : daysUntil <= 30 ? 'DUE_SOON' : 'UPCOMING',
     };
   });
 
+  const overdue = items.filter((i) => i.dueState === 'OVERDUE');
+  const dueSoon = items.filter((i) => i.dueState === 'DUE_SOON');
+  const upcoming = items.filter((i) => i.dueState === 'UPCOMING');
+
   return {
     items,
+    overdue,
+    dueSoon,
+    upcoming,
     summary: {
-      overdue: items.filter((i) => i.dueState === 'OVERDUE').length,
-      dueSoon: items.filter((i) => i.dueState === 'DUE_SOON').length,
-      upcoming: items.filter((i) => i.dueState === 'UPCOMING').length,
+      overdue: overdue.length,
+      dueSoon: dueSoon.length,
+      upcoming: upcoming.length,
+      total: items.length,
     },
   };
 }

@@ -28,14 +28,40 @@ export const labelize = (value) =>
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
+// App timezone comes from organisation settings (GET /settings/public,
+// wired in lib/useSettings.js). Default matches the campus timezone so
+// dates are right even before settings load.
+let appTimezone = 'Asia/Karachi';
+
+export const setAppTimezone = (timezone) => {
+  if (typeof timezone === 'string' && timezone.trim()) {
+    appTimezone = timezone.trim();
+  }
+};
+
+export const getAppTimezone = () => appTimezone;
+
 export const formatDate = (value) => {
   if (!value) return '—';
-  return new Date(value).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  const options = { day: 'numeric', month: 'short', year: 'numeric' };
+  try {
+    return new Date(value).toLocaleDateString('en-GB', {
+      ...options,
+      timeZone: appTimezone,
+    });
+  } catch {
+    // Invalid timezone string in settings — fall back to browser-local.
+    return new Date(value).toLocaleDateString('en-GB', options);
+  }
 };
+
+// PKR is the product currency (no currency setting exists in the DB).
+export const formatMoney = (amount) =>
+  `PKR ${Number(amount || 0).toLocaleString('en-PK')}`;
+
+// pluralize(1, 'event') -> '1 event'; pluralize(3, 'event') -> '3 events'
+export const pluralize = (count, singular, plural) =>
+  `${count} ${count === 1 ? singular : plural || `${singular}s`}`;
 
 export const timeAgo = (value) => {
   const seconds = Math.floor((Date.now() - new Date(value)) / 1000);

@@ -50,7 +50,7 @@ export default function QrCard({ asset, compact = false }) {
       .name{font-size:18px;font-weight:700;margin:4px 0}
       .meta{font-size:12px;color:#444;line-height:1.7}
       .code{font-family:monospace;font-weight:700}
-      img{width:32mm;height:32mm}
+      img{width:32mm;height:32mm;object-fit:contain}
       .hint{font-size:11px;color:#666;text-align:center}</style></head>
       <body><div class="label"><div>
       <div class="org">MAINTAINIQ</div>
@@ -74,7 +74,7 @@ export default function QrCard({ asset, compact = false }) {
 
       <div className="mt-4 flex flex-col items-center">
         {qr ? (
-          <img src={qr} alt={`QR code for ${asset.code}`} className={compact ? "h-32 w-32" : "h-44 w-44"} />
+          <img src={qr} alt={`QR code for ${asset.code}`} className={`aspect-square object-contain ${compact ? "h-32 w-32" : "h-44 w-44"}`} />
         ) : (
           <div className="flex h-44 w-44 items-center justify-center text-sm text-muted">
             Generating QR…

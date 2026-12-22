@@ -7,35 +7,10 @@ import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { FloatingInput } from '../../components/ui/floating-input.jsx';
 import { Button } from '../../components/ui/button.jsx';
+import { pluralize } from '../../lib/constants.js';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
-
-function Toggle({ label, hint, value, onChange }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-border/60 py-3.5 last:border-0">
-      <div>
-        <p className="text-sm font-medium">{label}</p>
-        <p className="text-xs text-muted">{hint}</p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={value}
-        onClick={() => onChange(!value)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-          value ? 'bg-brand-700' : 'bg-gray-300'
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-            value ? 'left-[22px]' : 'left-0.5'
-          }`}
-        />
-      </button>
-    </div>
-  );
-}
 
 export default function ProfilePage() {
   const { user, logout, refreshUser } = useAuth();
@@ -43,7 +18,6 @@ export default function ProfilePage() {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [prefs, setPrefs] = useState(null);
 
   const summary = useQuery({
     queryKey: ['my-summary'],
@@ -54,13 +28,6 @@ export default function ProfilePage() {
     if (user) {
       setName(user.name);
       setPhone(user.phone || '');
-      setPrefs(
-        user.notificationPrefs || {
-          newJob: true,
-          critical: true,
-          serviceDue: false,
-        },
-      );
     }
   }, [user]);
 
@@ -148,44 +115,6 @@ export default function ProfilePage() {
 
         <div className="space-y-4">
           <section className="rounded-xl border border-border bg-card p-5">
-            <h2 className="font-semibold">Notifications</h2>
-            {prefs && (
-              <div className="mt-2">
-                <Toggle
-                  label="New job assigned to me"
-                  hint="Email + in-app"
-                  value={prefs.newJob}
-                  onChange={(v) => {
-                    const next = { ...prefs, newJob: v };
-                    setPrefs(next);
-                    save.mutate({ notificationPrefs: next });
-                  }}
-                />
-                <Toggle
-                  label="Critical issue in my speciality"
-                  hint="Immediate alert"
-                  value={prefs.critical}
-                  onChange={(v) => {
-                    const next = { ...prefs, critical: v };
-                    setPrefs(next);
-                    save.mutate({ notificationPrefs: next });
-                  }}
-                />
-                <Toggle
-                  label="Service due reminders"
-                  hint="3 days before due date"
-                  value={prefs.serviceDue}
-                  onChange={(v) => {
-                    const next = { ...prefs, serviceDue: v };
-                    setPrefs(next);
-                    save.mutate({ notificationPrefs: next });
-                  }}
-                />
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-border bg-card p-5">
             <h2 className="font-semibold">My work summary</h2>
             <div className="mt-4 grid grid-cols-2 gap-4">
               {[
@@ -196,7 +125,7 @@ export default function ProfilePage() {
                   value:
                     stats?.avgResolutionDays !== null &&
                     stats?.avgResolutionDays !== undefined
-                      ? `${stats.avgResolutionDays} days`
+                      ? pluralize(stats.avgResolutionDays, 'day')
                       : '—',
                 },
                 {

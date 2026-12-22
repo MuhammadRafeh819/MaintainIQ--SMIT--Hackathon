@@ -9,6 +9,7 @@ import {
   ISSUE_PRIORITIES,
   ISSUE_STATUSES,
   labelize,
+  pluralize,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
 import { Segmented } from '../../components/ui/segmented.jsx';
@@ -55,10 +56,19 @@ export default function IssuesPage() {
   const assign = useMutation({
     mutationFn: ({ issueId, assignedToId }) =>
       api.patch(`/issues/${issueId}/assign`, { assignedToId }),
-    onSuccess: () => {
+    onSuccess: (_data, { issueId }) => {
       toast.success('Technician assigned');
-      queryClient.invalidateQueries({ queryKey: ['issues'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      for (const key of [
+        ['issues'],
+        ['dashboard-summary'],
+        ['asset-issues'],
+        ['asset'],
+        ['my-work'],
+        ['users'],
+        ['issue', issueId],
+      ]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
     },
     onError: (err) => toast.error(err.message),
   });
@@ -68,10 +78,10 @@ export default function IssuesPage() {
 
   const assignControl = (issue) =>
     isAdmin && !issue.assignedTo && !['RESOLVED', 'CLOSED'].includes(issue.status) ? (
-      <div className="w-40" onClick={(e) => e.stopPropagation()}>
+      <div className="w-48" onClick={(e) => e.stopPropagation()}>
         <AppSelect
           value=""
-          placeholder={assign.isPending ? 'Assigning…' : 'Assign'}
+          placeholder={assign.isPending ? 'Assigning…' : 'Assign technician'}
           disabled={assign.isPending}
           onValueChange={(assignedToId) =>
             assign.mutate({ issueId: issue.id, assignedToId })
@@ -99,7 +109,7 @@ export default function IssuesPage() {
           <h1 className="text-2xl font-bold">Issues</h1>
           <p className="mt-1 text-sm text-muted">
             {counts
-              ? `${counts.open} open · ${counts.criticalUnassigned} critical unassigned · ${counts.dueToday} due today`
+              ? `${pluralize(counts.open, 'open issue')} · ${counts.criticalUnassigned} critical unassigned · ${counts.dueToday} due today`
               : 'Loading…'}
           </p>
         </div>
@@ -194,10 +204,10 @@ export default function IssuesPage() {
       {issues.length > 0 && view === 'list' && (
         <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border text-xs tracking-wide text-muted uppercase">
-                  <th className="px-5 py-3 font-medium">Issue</th>
+                  <th className="min-w-56 px-5 py-3 font-medium">Issue</th>
                   <th className="px-3 py-3 font-medium">Asset</th>
                   <th className="px-3 py-3 font-medium">Priority</th>
                   <th className="px-3 py-3 font-medium">Status</th>
@@ -218,23 +228,23 @@ export default function IssuesPage() {
                     }`}
                     onClick={() => navigate(`/issues/${issue.id}`)}
                   >
-                    <td className="px-5 py-3.5">
-                      <p className="font-medium">{issue.title}</p>
+                    <td className="min-w-56 px-5 py-3.5">
+                      <p className="font-medium break-words">{issue.title}</p>
                       <p className="font-mono text-xs text-muted">
                         {issue.issueNumber}
                       </p>
                     </td>
-                    <td className="px-3 py-3.5 text-muted">
+                    <td className="min-w-40 px-3 py-3.5 break-words text-muted">
                       {issue.asset.name}
                       <span className="block text-xs">{issue.asset.location}</span>
                     </td>
-                    <td className="px-3 py-3.5">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       <PriorityPill priority={issue.priority} />
                     </td>
-                    <td className="px-3 py-3.5">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       <StatusPill status={issue.status} />
                     </td>
-                    <td className="px-3 py-3.5 text-muted">
+                    <td className="px-3 py-3.5 whitespace-nowrap text-muted">
                       {issue.assignedTo?.name || 'Unassigned'}
                     </td>
                     <td className="px-3 py-3.5 whitespace-nowrap text-muted">

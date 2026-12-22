@@ -57,11 +57,18 @@ export default function MaintenanceDrawer({ asset, issueId, onClose }) {
       }),
     onSuccess: () => {
       toast.success('Maintenance recorded');
-      queryClient.invalidateQueries({ queryKey: ['maintenance'] });
-      queryClient.invalidateQueries({ queryKey: ['schedule'] });
-      queryClient.invalidateQueries({ queryKey: ['asset'] });
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
-      queryClient.invalidateQueries({ queryKey: ['asset-history'] });
+      for (const key of [
+        ['maintenance'],
+        ['schedule'],
+        ['asset', asset.id],
+        ['assets'],
+        ['asset-history', asset.id],
+        ['dashboard-summary'],
+        ['analytics'],
+        ...(issueId ? [['issue', issueId], ['issues']] : []),
+      ]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
       onClose();
     },
     onError: (err) =>
@@ -72,9 +79,10 @@ export default function MaintenanceDrawer({ asset, issueId, onClose }) {
     e.preventDefault();
     const next = {};
     if (form.title.trim().length < 4) next.title = 'Give the work a short title';
+    if (!form.performedAt) next.performedAt = 'Performed date is required';
     if (
       form.type === 'PREVENTIVE' &&
-      form.nextServiceDate <= form.performedAt
+      (!form.nextServiceDate || form.nextServiceDate <= form.performedAt)
     ) {
       next.nextServiceDate = 'Next service must be after the performed date';
     }
@@ -169,6 +177,9 @@ export default function MaintenanceDrawer({ asset, issueId, onClose }) {
                 value={form.performedAt}
                 onChange={set('performedAt')}
               />
+              {errors.performedAt && (
+                <p className="mt-1 text-xs text-danger">{errors.performedAt}</p>
+              )}
             </div>
             {form.type === 'PREVENTIVE' && (
               <div>
@@ -190,19 +201,25 @@ export default function MaintenanceDrawer({ asset, issueId, onClose }) {
 
           {user?.role === 'ADMIN' && (
             <div>
-              <label className="text-sm font-medium">Technician</label>
+              <label className="text-sm font-medium">Performed by</label>
               <AppSelect
                 className="mt-1.5"
                 value={form.technicianId}
                 onValueChange={(v) => setForm((f) => ({ ...f, technicianId: v }))}
                 options={[
-                  { value: '', label: '— Not recorded —' },
+                  { value: '', label: 'External vendor' },
                   ...(technicians.data?.technicians || []).map((t) => ({
                     value: t.id,
-                    label: `${t.name} (${t.email})`,
+                    label: t.speciality
+                      ? `${t.name} — ${t.speciality}`
+                      : t.name,
                   })),
                 ]}
               />
+              <p className="mt-1 text-xs text-muted">
+                Pick the technician who did the work, or External vendor if
+                an outside vendor performed it.
+              </p>
             </div>
           )}
 

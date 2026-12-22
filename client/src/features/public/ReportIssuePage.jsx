@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
-import { ISSUE_CATEGORIES, labelize } from '../../lib/constants.js';
+import { ISSUE_CATEGORIES, labelize, pluralize } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
 import { FloatingInput } from '../../components/ui/floating-input.jsx';
 import { Button } from '../../components/ui/button.jsx';
@@ -117,7 +117,10 @@ export default function ReportIssuePage() {
       form.set('title', title);
       form.set('description', description);
       form.set('category', category);
+      // severity = final priority (may be AI-adjusted); reporterUrgency =
+      // the reporter's original urgency from step 1, kept separately.
       form.set('severity', priority);
+      form.set('reporterUrgency', severity);
       form.set('reporterName', reporterName);
       form.set('reporterType', reporterType);
       if (reporterContact) form.set('reporterContact', reporterContact);
@@ -434,6 +437,13 @@ export default function ReportIssuePage() {
                 />
               </div>
             </div>
+            {ai && ai.priority && ai.priority !== severity && (
+              <p className="rounded-lg bg-white/70 px-3.5 py-2.5 text-sm font-medium text-violet-900">
+                You said: {labelize(severity)} · AI suggests:{' '}
+                {labelize(ai.priority)} — you can change it above. Your
+                original urgency is kept on the report either way.
+              </p>
+            )}
             {ai?.confidence !== null && ai?.confidence !== undefined && (
               <p className="text-sm">
                 AI confidence{' '}
@@ -640,6 +650,12 @@ export default function ReportIssuePage() {
                 <PriorityPill priority={priority} />
               </dd>
             </div>
+            {severity !== priority && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Your urgency</dt>
+                <dd className="font-medium">{labelize(severity)}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-muted">Your words</dt>
               <dd className="mt-1 italic">“{description}”</dd>
@@ -654,7 +670,7 @@ export default function ReportIssuePage() {
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Evidence</dt>
               <dd className="font-medium">
-                {files.length} photo{files.length === 1 ? '' : 's'} attached
+                {pluralize(files.length, 'photo')} attached
               </dd>
             </div>
           </dl>

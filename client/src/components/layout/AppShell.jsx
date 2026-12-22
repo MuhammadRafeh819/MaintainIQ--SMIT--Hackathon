@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { api } from '../../lib/api.js';
+import { usePublicSettings } from '../../lib/useSettings.js';
 
 // Prototype sidebar: Operations / Manage groups, live count badges,
 // org name, user + role footer. Fixed — only content scrolls.
@@ -49,16 +50,13 @@ export default function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  // No staleTime override: global 5s keeps badges fresh.
   const summary = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => api.get('/dashboard/summary'),
-    staleTime: 30000,
   });
-  const org = useQuery({
-    queryKey: ['settings-public'],
-    queryFn: () => api.get('/settings/public'),
-    staleTime: 300000,
-  });
+  // Org name + applies organisation timezone app-wide.
+  const org = usePublicSettings();
   const badges = summary.data?.badges || {};
 
   const handleLogout = async () => {
@@ -78,7 +76,7 @@ export default function AppShell() {
       key={to}
       to={to}
       className={({ isActive }) =>
-        `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+        `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
           isActive
             ? 'bg-brand-700 text-white'
             : 'text-white/70 hover:bg-navy-800 hover:text-white'
@@ -103,8 +101,8 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col bg-navy-950 text-white md:flex">
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden h-dvh w-60 flex-col bg-navy-950 text-white md:flex">
+        <div className="flex shrink-0 items-center gap-3 border-b border-white/10 px-5 py-3.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-brand-700 to-teal-500 font-bold shadow-lg shadow-brand-700/30">
             M
           </div>
@@ -116,13 +114,16 @@ export default function AppShell() {
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4">
+        {/* min-h-0 + overflow lets the nav scroll internally so the
+            footer (sign out) stays pinned and reachable even at
+            ~782px viewport height. */}
+        <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
           {GROUPS.map((group) => {
             const items = group.items.filter((item) => visible(item, user));
             if (!items.length) return null;
             return (
-              <div key={group.label} className="mb-5">
-                <p className="px-3 pb-2 text-[11px] font-semibold tracking-widest text-white/40 uppercase">
+              <div key={group.label} className="mb-4">
+                <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-widest text-white/40 uppercase">
                   {group.label}
                 </p>
                 <div className="space-y-1">{items.map(navLink)}</div>
@@ -131,7 +132,7 @@ export default function AppShell() {
           })}
         </nav>
 
-        <div className="border-t border-white/10 px-4 py-4">
+        <div className="shrink-0 border-t border-white/10 px-4 py-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold">
               {initials}
@@ -144,7 +145,7 @@ export default function AppShell() {
               </p>
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between">
+          <div className="mt-2.5 flex items-center justify-between">
             <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
               {user?.role}
             </span>

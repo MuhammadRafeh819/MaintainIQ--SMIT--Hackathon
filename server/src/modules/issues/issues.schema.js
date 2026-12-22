@@ -17,8 +17,13 @@ export const reportIssueSchema = z.object({
     .trim()
     .min(10, 'Describe the problem in a little more detail')
     .max(2000),
-  // Reporter feeling, not the final priority — admin/AI decide that.
+  // Final priority chosen in the wizard review step (AI suggestion
+  // accepted/edited by the reporter; admin can still triage later).
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
+  // The reporter's own urgency pick, stored separately so the final
+  // priority above never overwrites it. Optional: older clients that
+  // only send severity fall back to that value server-side.
+  reporterUrgency: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   reporterName: optionalText(100),
   reporterType: z.enum(['Teacher', 'Student', 'Staff', 'Visitor']).optional(),
   reporterContact: optionalText(100),

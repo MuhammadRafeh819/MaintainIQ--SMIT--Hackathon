@@ -9,6 +9,7 @@ import {
   triageIssueSchema,
 } from './issues.schema.js';
 import * as service from './issues.service.js';
+import { generateMaintenanceSummary } from '../ai/summary.service.js';
 
 const router = Router();
 
@@ -70,6 +71,15 @@ router.patch(
   }),
 );
 
+
+// AI maintenance summary (admin or assigned technician; service
+// enforces ownership, the Settings toggle, and record-exists).
+router.post(
+  '/:id/maintenance-summary',
+  asyncHandler(async (req, res) => {
+    res.json(await generateMaintenanceSummary(req.user, req.params.id));
+  }),
+);
 
 router.post(
   '/:id/ai-triage',

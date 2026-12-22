@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { FloatingInput } from '../../components/ui/floating-input.jsx';
 import { Button } from '../../components/ui/button.jsx';
+import { pluralize } from '../../lib/constants.js';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
@@ -79,6 +80,21 @@ export default function SettingsPage() {
 
   const set = (key, value) => setForm({ ...form, [key]: value });
 
+  // Locations come from registered assets; trim/collapse/case-insensitively
+  // dedupe for display (merging counts) so junk variants don't multiply.
+  const locations = (() => {
+    const byKey = new Map();
+    for (const loc of query.data.locations || []) {
+      const name = String(loc.name).trim().replace(/\s+/g, ' ');
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const existing = byKey.get(key);
+      if (existing) existing.count += loc.count;
+      else byKey.set(key, { name, count: loc.count });
+    }
+    return [...byKey.values()].sort((a, b) => b.count - a.count);
+  })();
+
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
       <h1 className="text-2xl font-bold">Settings</h1>
@@ -105,11 +121,16 @@ export default function SettingsPage() {
               value={form.supportPhone || ''}
               onChange={(e) => set('supportPhone', e.target.value)}
             />
-            <FloatingInput
-              label="Timezone"
-              value={form.timezone}
-              onChange={(e) => set('timezone', e.target.value)}
-            />
+            <div>
+              <FloatingInput
+                label="Timezone"
+                value={form.timezone}
+                onChange={(e) => set('timezone', e.target.value)}
+              />
+              <p className="mt-1 text-xs text-muted">
+                Used for dates across the app (e.g. Asia/Karachi).
+              </p>
+            </div>
             <div>
               <label className="text-sm font-medium">Public page message</label>
               <textarea
@@ -156,20 +177,11 @@ export default function SettingsPage() {
             />
             <Toggle
               label="AI maintenance summary"
-              hint="Rough notes → professional report"
+              hint="Generate a professional summary from an issue's maintenance record (admin / assigned technician)"
               value={form.aiSummaryEnabled}
               onChange={(v) => {
                 set('aiSummaryEnabled', v);
                 save.mutate({ aiSummaryEnabled: v });
-              }}
-            />
-            <Toggle
-              label="Roman Urdu understanding"
-              hint="“AC se paani gir raha hai” → structured English issue"
-              value={form.romanUrduEnabled}
-              onChange={(v) => {
-                set('romanUrduEnabled', v);
-                save.mutate({ romanUrduEnabled: v });
               }}
             />
           </div>
@@ -182,7 +194,9 @@ export default function SettingsPage() {
         <section className="rounded-xl border border-border bg-card p-5">
           <h2 className="font-semibold">Asset categories</h2>
           <p className="mt-1 text-xs text-muted">
-            Prefix becomes part of the asset code.
+            Built-in category list (from app constants) with live asset
+            counts. Prefix becomes part of the asset code; the asset form
+            offers these categories.
           </p>
           <div className="mt-3 divide-y divide-border/60">
             {(query.data.categories || []).map((cat) => (
@@ -196,7 +210,7 @@ export default function SettingsPage() {
                   </span>
                   {cat.name}
                 </span>
-                <span className="text-muted">{cat.count} assets</span>
+                <span className="text-muted">{pluralize(cat.count, 'asset')}</span>
               </div>
             ))}
           </div>
@@ -205,20 +219,21 @@ export default function SettingsPage() {
         <section className="rounded-xl border border-border bg-card p-5">
           <h2 className="font-semibold">Locations</h2>
           <p className="mt-1 text-xs text-muted">
-            From registered assets — add a location by registering an asset
-            there.
+            Derived from registered assets (not a separate list) — add a
+            location by registering an asset there; it then appears in the
+            asset form and filters.
           </p>
           <div className="mt-3 divide-y divide-border/60">
-            {(query.data.locations || []).map((loc) => (
+            {locations.map((loc) => (
               <div
                 key={loc.name}
                 className="flex items-center justify-between py-2.5 text-sm"
               >
                 <span>{loc.name}</span>
-                <span className="text-muted">{loc.count} assets</span>
+                <span className="text-muted">{pluralize(loc.count, 'asset')}</span>
               </div>
             ))}
-            {(query.data.locations || []).length === 0 && (
+            {locations.length === 0 && (
               <p className="py-3 text-sm text-muted">No locations yet.</p>
             )}
           </div>

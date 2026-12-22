@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, MapPin, Sparkles, TriangleAlert } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  LoaderCircle,
+  MapPin,
+  Sparkles,
+  TriangleAlert,
+} from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -9,7 +17,9 @@ import {
   ISSUE_PRIORITIES,
   ISSUE_TRANSITIONS,
   formatDate,
+  formatMoney,
   labelize,
+  pluralize,
   timeAgo,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
@@ -19,12 +29,14 @@ import StatusPill from '../../components/shared/StatusPill.jsx';
 import PriorityPill from '../../components/shared/PriorityPill.jsx';
 import { ASSET_CONDITIONS } from '../../lib/constants.js';
 
+// Main linear flow only. WAITING_FOR_PARTS is a paused branch on the
+// Maintenance step, and REOPENED loops back to Reported — neither is a
+// step of its own.
 const FLOW = [
   'REPORTED',
   'ASSIGNED',
   'INSPECTION_STARTED',
   'MAINTENANCE_IN_PROGRESS',
-  'WAITING_FOR_PARTS',
   'RESOLVED',
   'CLOSED',
 ];
@@ -33,7 +45,6 @@ const FLOW_LABELS = {
   ASSIGNED: 'Assigned',
   INSPECTION_STARTED: 'Inspection',
   MAINTENANCE_IN_PROGRESS: 'Maintenance',
-  WAITING_FOR_PARTS: 'Waiting for Parts',
   RESOLVED: 'Resolved',
   CLOSED: 'Closed',
 };
@@ -65,6 +76,8 @@ export default function IssueDetailPage() {
   });
   const [recordErrors, setRecordErrors] = useState({});
   const [actionError, setActionError] = useState('');
+  const [maintenanceSummary, setMaintenanceSummary] = useState(null);
+  const [summaryCopied, setSummaryCopied] = useState(false);
 
   const issueQuery = useQuery({
     queryKey: ['issue', id],
@@ -75,16 +88,42 @@ export default function IssueDetailPage() {
     queryFn: () => api.get('/users/technicians'),
     enabled: user?.role === 'ADMIN',
   });
+  const publicSettings = useQuery({
+    queryKey: ['settings-public'],
+    queryFn: () => api.get('/settings/public'),
+  });
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['issue', id] });
-    queryClient.invalidateQueries({ queryKey: ['issues'] });
-    queryClient.invalidateQueries({ queryKey: ['my-work'] });
-    queryClient.invalidateQueries({ queryKey: ['assets'] });
+  const invalidate = (keys) => {
+    for (const key of keys) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
     setNote('');
     setResolutionNotes('');
     setActionError('');
   };
+  const invalidateAssign = () =>
+    invalidate([
+      ['issue', id],
+      ['issues'],
+      ['dashboard-summary'],
+      ['asset-issues'],
+      ['asset'],
+      ['my-work'],
+      ['users'],
+    ]);
+  const invalidateTransition = () =>
+    invalidate([
+      ['issue', id],
+      ['issues'],
+      ['my-work'],
+      ['dashboard-summary'],
+      ['assets'],
+      ['asset'],
+      ['asset-history'],
+      ['maintenance'],
+      ['schedule'],
+      ['analytics'],
+    ]);
   const onError = (err) =>
     setActionError(
       err.fields ? Object.values(err.fields).join(' ') : err.message,
@@ -93,7 +132,7 @@ export default function IssueDetailPage() {
   const assign = useMutation({
     mutationFn: (assignedToId) =>
       api.patch(`/issues/${id}/assign`, { assignedToId }),
-    onSuccess: () => { invalidate(); toast.success('Issue assigned'); },
+    onSuccess: () => { invalidateAssign(); toast.success('Issue assigned'); },
     onError,
   });
   const transition = useMutation({
@@ -122,18 +161,33 @@ export default function IssueDetailPage() {
               }
             : undefined,
       }),
-    onSuccess: () => { invalidate(); toast.success('Status updated'); },
+    onSuccess: () => { invalidateTransition(); toast.success('Status updated'); },
     onError,
   });
   const aiTriage = useMutation({
     mutationFn: () => api.post(`/issues/${id}/ai-triage`),
-    onSuccess: () => { invalidate(); toast.success('Triage updated'); },
+    onSuccess: () => {
+      invalidate([['issue', id], ['issues'], ['dashboard-summary']]);
+      toast.success('Triage updated');
+    },
     onError,
   });
   const triage = useMutation({
     mutationFn: (data) => api.patch(`/issues/${id}`, data),
-    onSuccess: () => { invalidate(); toast.success('AI triage complete'); },
+    onSuccess: () => {
+      invalidate([['issue', id], ['issues'], ['dashboard-summary']]);
+      toast.success('Triage updated');
+    },
     onError,
+  });
+  const summaryMutation = useMutation({
+    mutationFn: () => api.post(`/issues/${id}/maintenance-summary`),
+    onSuccess: (data) => {
+      setMaintenanceSummary(data);
+      setSummaryCopied(false);
+      toast.success('Maintenance summary ready');
+    },
+    onError: (err) => toast.error(err.message),
   });
 
   if (issueQuery.isPending) {
@@ -165,7 +219,16 @@ export default function IssueDetailPage() {
   const flowIndex =
     issue.status === 'REOPENED'
       ? FLOW.indexOf('REPORTED')
-      : FLOW.indexOf(issue.status);
+      : issue.status === 'WAITING_FOR_PARTS'
+        ? FLOW.indexOf('MAINTENANCE_IN_PROGRESS')
+        : FLOW.indexOf(issue.status);
+  const maintenanceRecords = issue.maintenanceRecords || [];
+  const latestRecord = maintenanceRecords[0];
+  const aiSummaryEnabled = publicSettings.data?.aiSummaryEnabled !== false;
+  const urgencyDiffers =
+    issue.reporterUrgency &&
+    (issue.reporterUrgency !== issue.priority ||
+      (issue.aiPriority && issue.reporterUrgency !== issue.aiPriority));
   const canResolve = allowed.includes('RESOLVED');
   const validateRecord = () => {
     const errs = {};
@@ -233,6 +296,17 @@ export default function IssueDetailPage() {
                 >
                   {FLOW_LABELS[status]}
                 </span>
+                {status === 'MAINTENANCE_IN_PROGRESS' &&
+                  issue.status === 'WAITING_FOR_PARTS' && (
+                    <span className="mt-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-amber-700">
+                      Paused · waiting for parts
+                    </span>
+                  )}
+                {status === 'REPORTED' && issue.status === 'REOPENED' && (
+                  <span className="mt-1 rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-danger">
+                    Reopened
+                  </span>
+                )}
               </div>
               {i < FLOW.length - 1 && (
                 <div
@@ -246,11 +320,15 @@ export default function IssueDetailPage() {
         </div>
         {issue.status === 'WAITING_FOR_PARTS' && (
           <p className="mt-2 text-sm font-medium text-orange-600">
-            Waiting for parts
+            Maintenance paused — waiting for parts. It resumes at the
+            Maintenance step when parts arrive.
           </p>
         )}
         {issue.status === 'REOPENED' && (
-          <p className="mt-2 text-sm font-medium text-danger">Reopened</p>
+          <p className="mt-2 text-sm font-medium text-danger">
+            Reopened — back at the start of the flow for reassignment /
+            inspection.
+          </p>
         )}
       </div>
 
@@ -461,9 +539,8 @@ export default function IssueDetailPage() {
                   </div>
                 </div>
                 <p className="text-xs text-muted">
-                  Evidence: {issue.evidenceUrls?.length || 0} photo
-                  {(issue.evidenceUrls?.length || 0) === 1 ? '' : 's'} attached
-                  from the report.
+                  Evidence: {pluralize(issue.evidenceUrls?.length || 0, 'photo')}{' '}
+                  attached from the report.
                 </p>
                 {(!record.findings.trim() || !record.workPerformed.trim()) && (
                   <p className="rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
@@ -534,6 +611,14 @@ export default function IssueDetailPage() {
                 </button>
               )}
             </div>
+            {urgencyDiffers && (
+              <p className="mt-2 rounded-lg bg-white/70 px-3 py-2 text-sm font-medium text-violet-900">
+                Reporter urgency: {labelize(issue.reporterUrgency)} ·{' '}
+                {issue.aiPriority
+                  ? `AI priority: ${labelize(issue.aiPriority)}`
+                  : `Final priority: ${labelize(issue.priority)}`}
+              </p>
+            )}
             {issue.aiSummary ? (
               <>
                 <p className="mt-2 text-sm">{issue.aiSummary}</p>
@@ -571,7 +656,7 @@ export default function IssueDetailPage() {
                     <dt className="text-muted">Recurring?</dt>
                     <dd className="font-medium">
                       {issue.recurringCount > 1
-                        ? `Yes — ${issue.recurringCount} ${issue.category} issues on this asset`
+                        ? `Yes — ${pluralize(issue.recurringCount, `${issue.category} issue`)} on this asset`
                         : 'No'}
                     </dd>
                   </div>
@@ -624,6 +709,80 @@ export default function IssueDetailPage() {
               </p>
             )}
           </div>
+
+          {maintenanceRecords.length > 0 && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="flex items-center gap-2 font-semibold text-violet-800">
+                  <Sparkles size={17} /> AI maintenance summary
+                </h3>
+                {maintenanceSummary?.source && (
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                    {['fallback', 'template'].includes(maintenanceSummary.source)
+                      ? 'smart rules'
+                      : maintenanceSummary.source}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Based on {pluralize(maintenanceRecords.length, 'maintenance record')}
+                {latestRecord
+                  ? ` · latest ${formatDate(latestRecord.performedAt)}`
+                  : ''}
+                {latestRecord?.performedBy || latestRecord?.technician?.name
+                  ? ` · ${latestRecord.performedBy || latestRecord.technician.name}`
+                  : ''}
+                {latestRecord?.cost != null && Number(latestRecord.cost) > 0
+                  ? ` · ${formatMoney(latestRecord.cost)}`
+                  : ''}
+              </p>
+              {!aiSummaryEnabled ? (
+                <p className="mt-3 rounded-lg bg-white/70 px-3 py-2 text-sm text-muted">
+                  AI maintenance summary is turned off in Settings.
+                </p>
+              ) : isAdmin || isAssignee ? (
+                <>
+                  {maintenanceSummary?.summary && (
+                    <p className="mt-3 rounded-lg bg-white/70 px-3.5 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                      {maintenanceSummary.summary}
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      loading={summaryMutation.isPending}
+                      loadingLabel="Generating…"
+                      onClick={() => summaryMutation.mutate()}
+                      className="bg-violet-700 hover:bg-violet-800"
+                    >
+                      {maintenanceSummary
+                        ? 'Regenerate summary'
+                        : 'Generate maintenance summary'}
+                    </Button>
+                    {maintenanceSummary?.summary && (
+                      <button
+                        onClick={async () => {
+                          await navigator.clipboard
+                            .writeText(maintenanceSummary.summary)
+                            .catch(() => {});
+                          setSummaryCopied(true);
+                          setTimeout(() => setSummaryCopied(false), 2000);
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-violet-800 transition hover:border-violet-500"
+                      >
+                        {summaryCopied ? <Check size={15} /> : <Copy size={15} />}
+                        {summaryCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="mt-3 text-sm text-muted">
+                  Only an admin or the assigned technician can generate the
+                  summary.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="rounded-xl border border-border bg-card p-5">
             <h3 className="font-semibold">Assignment</h3>

@@ -5,6 +5,7 @@ import { Check, Copy, MapPin, SearchX, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
+import { usePublicSettings } from '../../lib/useSettings.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import { CheckmarkDraw } from '../../components/ui/checkmark-draw.jsx';
 import { Button } from '../../components/ui/button.jsx';
@@ -40,6 +41,11 @@ export default function TrackingPage() {
     retry: false,
   });
 
+  // Org timezone for formatDate; public page, no auth dependency.
+  // (Hooks audit: every hook in this component runs above the early
+  // returns below — cold load is safe.)
+  usePublicSettings();
+
   const reopen = useMutation({
     mutationFn: () =>
       api.post(`/public/track/${issueNumber}/reopen`, { reason }),
@@ -58,7 +64,7 @@ export default function TrackingPage() {
     );
   }
 
-  if (query.isError) {
+  if (query.isError || !query.data?.issue) {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-5 text-center">
         <SearchX size={40} className="text-muted" />

@@ -4,12 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { Segmented } from '../../components/ui/segmented.jsx';
 import { AnimatedNumber } from '../../components/ui/animated-number.jsx';
-import { labelize } from '../../lib/constants.js';
+import { toast } from 'sonner';
+import { formatMoney, labelize, pluralize } from '../../lib/constants.js';
 
 const fmtHours = (hours) => {
   if (hours === null || hours === undefined) return '—';
-  if (hours < 48) return `${hours} hrs`;
-  return `${Math.round((hours / 24) * 10) / 10} days`;
+  if (hours < 48) return pluralize(hours, 'hr');
+  return pluralize(Math.round((hours / 24) * 10) / 10, 'day');
 };
 
 function Bar({ label, value, max, display }) {
@@ -36,27 +37,43 @@ export default function AnalyticsPage() {
   const data = query.data;
 
   const exportCsv = () => {
-    if (!data) return;
-    const rows = [
-      ['Metric', 'Value'],
-      ['Range days', data.days],
-      ['Avg resolution hours', data.avgResolutionHours ?? ''],
-      ['Reopen rate %', data.reopenRate],
-      ['Maintenance cost PKR', data.maintenanceCost],
-      ...data.costByCategory.map((c) => [`Cost ${c.category}`, c.cost]),
-      ...data.repeatFailures.map((a) => [
-        `Repeat ${a.name} (${a.code})`,
-        a.count,
-      ]),
-    ];
-    const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], {
-      type: 'text/csv',
-    });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `maintainiq-analytics-${days}d.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    if (!data) {
+      toast.error('Nothing to export yet');
+      return;
+    }
+    try {
+      const rows = [
+        ['Metric', 'Value'],
+        ['Range days', data.days],
+        ['Avg resolution hours', data.avgResolutionHours ?? ''],
+        ['Reopen rate %', data.reopenRate],
+        ['Maintenance cost PKR', data.maintenanceCost],
+        ...data.costByCategory.map((c) => [`Cost ${c.category}`, c.cost]),
+        ...data.repeatFailures.map((a) => [
+          `Repeat ${a.name} (${a.code})`,
+          a.count,
+        ]),
+      ];
+      const escape = (cell) => {
+        const text = String(cell ?? '');
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const blob = new Blob(
+        [rows.map((r) => r.map(escape).join(',')).join('\n')],
+        { type: 'text/csv;charset=utf-8' },
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `maintainiq-analytics-${days}d.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Report exported');
+    } catch {
+      toast.error('Could not export the report');
+    }
   };
 
   return (
@@ -65,7 +82,7 @@ export default function AnalyticsPage() {
         <div>
           <h1 className="text-2xl font-bold">Analytics</h1>
           <p className="mt-1 text-sm text-muted">
-            Last {days} days · SMIT Campus — what keeps breaking, how fast we
+            Last {pluralize(Number(days), 'day')} · SMIT Campus — what keeps breaking, how fast we
             fix it, what it costs.
           </p>
         </div>
@@ -127,7 +144,7 @@ export default function AnalyticsPage() {
                 label: 'Maintenance cost',
                 value: data.maintenanceCost,
                 prefix: 'PKR ',
-                hint: `${days} days, all categories`,
+                hint: `${pluralize(Number(days), 'day')}, all categories`,
               },
               {
                 label: 'Repeat failures',
@@ -154,7 +171,7 @@ export default function AnalyticsPage() {
                 Repeat failures — replace or root-cause
               </h2>
               <p className="mt-1 text-xs text-muted">
-                Assets with the most issues in {days} days.
+                Assets with the most issues in {pluralize(Number(days), 'day')}.
               </p>
               <div className="mt-4 space-y-2.5">
                 {data.repeatFailures.map((asset) => (
@@ -163,7 +180,7 @@ export default function AnalyticsPage() {
                     label={asset.name}
                     value={asset.count}
                     max={data.repeatFailures[0]?.count || 1}
-                    display={`${asset.count} issues`}
+                    display={pluralize(asset.count, 'issue')}
                   />
                 ))}
                 {data.repeatFailures.length === 0 && (
@@ -175,14 +192,17 @@ export default function AnalyticsPage() {
               {data.repeatFailures[0]?.count >= 3 && (
                 <p className="mt-4 rounded-lg bg-violet-50 px-3.5 py-2.5 text-sm text-violet-800">
                   <strong>AI insight</strong> · {data.repeatFailures[0].name}{' '}
-                  failed {data.repeatFailures[0].count} times in {days} days —
+                  failed {pluralize(data.repeatFailures[0].count, 'time')} in{' '}
+                  {pluralize(Number(days), 'day')} —
                   replacement / root-cause review recommended.
                 </p>
               )}
             </div>
 
             <div className="rounded-xl border border-border bg-card p-5">
-              <h2 className="font-semibold">Cost by category ({days} days)</h2>
+              <h2 className="font-semibold">
+                Cost by category ({pluralize(Number(days), 'day')})
+              </h2>
               <p className="mt-1 text-xs text-muted">
                 Where the maintenance budget actually goes.
               </p>
@@ -193,7 +213,7 @@ export default function AnalyticsPage() {
                     label={row.category}
                     value={row.cost}
                     max={data.costByCategory[0]?.cost || 1}
-                    display={`PKR ${row.cost.toLocaleString()}`}
+                    display={formatMoney(row.cost)}
                   />
                 ))}
                 {data.costByCategory.length === 0 && (
@@ -256,7 +276,7 @@ export default function AnalyticsPage() {
                         ...data.technicianLoad.map((t) => t.openJobs),
                       )
                     }
-                    display={`${tech.openJobs} open`}
+                    display={`${pluralize(tech.openJobs, 'job')} open`}
                   />
                 ))}
                 {data.technicianLoad.length === 0 && (

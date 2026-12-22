@@ -9,6 +9,8 @@ const BCRYPT_COST = 12;
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_DAYS = 7;
 const INVITE_DAYS = 7;
+// Concurrent-refresh grace window (see refresh() below).
+const REFRESH_GRACE_MS = 15 * 1000;
 
 // Real cost-12 hash of a throwaway password. Login compares against this
 // when the email does not exist, so response time does not reveal
@@ -91,33 +93,69 @@ export async function refresh(rawToken) {
 
   if (!stored) throw ApiError.unauthorized('Invalid refresh token');
 
-  // Reuse of a revoked token = possible theft. Kill every session.
-  if (stored.revokedAt) {
+  const sessionResponse = (refreshToken) => ({
+    user: safeUser(stored.user),
+    accessToken: signAccessToken(stored.user),
+    refreshToken,
+  });
+
+  // Reuse of a revoked token long after rotation = possible theft:
+  // kill every session. But a token revoked only moments ago is
+  // almost certainly a concurrent refresh racing the rotation —
+  // React StrictMode double-invoking the auth effect, or two tabs
+  // refreshing at once with the same cookie. The first request
+  // rotates and revokes; the second arrives with the now-revoked
+  // token. Treating that as theft logged the user out on every
+  // page load. So within a short grace window we issue a fresh
+  // session instead of revoking everything. Trade-off: a stolen
+  // token replayed within 15s of a legitimate rotation also gets a
+  // session — bounded, and the window is far too short to exploit
+  // without already holding the live cookie. Older reuse keeps the
+  // full theft response.
+  const handleRevoked = async (record) => {
+    const revokedAgeMs = Date.now() - new Date(record.revokedAt).getTime();
+    if (revokedAgeMs <= REFRESH_GRACE_MS) {
+      if (record.expiresAt < new Date() || !stored.user.isActive) {
+        throw ApiError.unauthorized('Session expired, please log in again');
+      }
+      return sessionResponse(await issueRefreshToken(stored.userId));
+    }
     await prisma.refreshToken.updateMany({
       where: { userId: stored.userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     throw ApiError.unauthorized('Session revoked, please log in again');
-  }
+  };
+
+  if (stored.revokedAt) return handleRevoked(stored);
 
   if (stored.expiresAt < new Date() || !stored.user.isActive) {
     throw ApiError.unauthorized('Session expired, please log in again');
   }
 
-  // Rotation: old token dies, new token is issued, atomically.
-  const newRaw = await prisma.$transaction(async (tx) => {
-    await tx.refreshToken.update({
-      where: { id: stored.id },
+  // Rotation, atomic-ish: the conditional updateMany only succeeds
+  // for the request that still sees revokedAt = null. A concurrent
+  // request that loses the race gets count 0, re-reads the row, and
+  // falls into the grace path above instead of revoking everything.
+  const outcome = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-    return issueRefreshToken(stored.userId, tx);
+    if (count === 0) return { lostRace: true };
+    return { refreshToken: await issueRefreshToken(stored.userId, tx) };
   });
 
-  return {
-    user: safeUser(stored.user),
-    accessToken: signAccessToken(stored.user),
-    refreshToken: newRaw,
-  };
+  if (outcome.lostRace) {
+    const reread = await prisma.refreshToken.findUnique({
+      where: { id: stored.id },
+    });
+    if (!reread) throw ApiError.unauthorized('Invalid refresh token');
+    if (reread.revokedAt) return handleRevoked(reread);
+    throw ApiError.unauthorized('Session revoked, please log in again');
+  }
+
+  return sessionResponse(outcome.refreshToken);
 }
 
 export async function logout(rawToken) {

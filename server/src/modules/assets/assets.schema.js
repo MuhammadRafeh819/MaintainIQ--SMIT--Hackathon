@@ -19,10 +19,20 @@ const optionalDate = z
   .optional()
   .transform((v) => (v ? new Date(`${v}T00:00:00.000Z`) : undefined));
 
+// Trim + collapse internal whitespace so "Room  12" and " Room 12 "
+// are the same location/name everywhere (locations list is derived
+// from these values, so variants would split one place into two).
+const normalizedText = (min, max, message) =>
+  z
+    .string()
+    .transform((v) => v.trim().replace(/\s+/g, ' '))
+    .pipe(z.string().min(min, message).max(max));
+
 const assetFields = {
-  name: z.string().trim().min(2, 'Asset name is required').max(120),
+  name: normalizedText(2, 120, 'Asset name is required'),
+  // Category is a closed enum (ASSET_CATEGORIES), not free text.
   category: z.enum(ASSET_CATEGORIES),
-  location: z.string().trim().min(1, 'Location is required').max(120),
+  location: normalizedText(1, 120, 'Location is required'),
   model: optionalText(120),
   serialNumber: optionalText(120),
   condition: z.enum(ASSET_CONDITIONS).default('GOOD'),

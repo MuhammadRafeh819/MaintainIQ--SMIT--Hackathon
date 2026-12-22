@@ -203,6 +203,46 @@ evidence magic-byte verification, and full password reset
 via nodemailer, admin reset links, sessions revoked on reset).
 124/124 API checks pass.
 
+## Logic-fixes pass (2026-12-22, after A–Z live test)
+
+- **Refresh grace:** concurrent refreshes racing one rotation
+  (StrictMode double-effect, multi-tab) no longer revoke every
+  session. A token revoked ≤15s ago gets a fresh session; older
+  reuse keeps the theft response (all sessions revoked). Rotation
+  is a conditional update so only one racer wins. (Supersedes the
+  Phase 2 "reuse revokes all" wording for the grace window.)
+- **Reporter urgency:** migration `20261222110000_logic_fixes`
+  adds nullable `issues.reporter_urgency`. Public submit accepts
+  `reporterUrgency` (LOW/MEDIUM/HIGH/CRITICAL) stored separately
+  from final `priority` (still sent as `severity`); falls back to
+  `severity` for older clients. Included in issue list/detail.
+- **AI maintenance summary:** `POST /api/v1/issues/:id/maintenance-summary`
+  (admin or assigned technician; 403 if `aiSummaryEnabled` is off;
+  400 until a maintenance record exists). Returns
+  `{ summary, source: 'gemini' | 'openai' | 'template' }` — same
+  provider/env/fallback chain as triage, template fallback with
+  the recorded facts when no key/provider fails. Issue text is
+  treated as untrusted data in the prompt.
+- **Dashboard needs-decision:** summary now returns
+  `needsDecision` (ALL unassigned open issues, critical→low then
+  oldest, capped at 10) + `needsDecisionTotal`; `criticalUnassigned`
+  kept with its old HIGH/CRITICAL meaning. `/issues/my-work` stats
+  add `assigned`, `inProgress`, `waiting` (existing fields kept).
+- **Schedule:** groups are mutually exclusive by `nextServiceDate`
+  — `overdue` (<today), `dueSoon` (today..+30d, was 7d),
+  `upcoming` (>30d) — returned as arrays with summary counts equal
+  to their lengths (+ `summary.total`); retired/no-date assets
+  excluded everywhere. Recording service (direct or via resolve)
+  requires next > performed, sets `lastServiceDate = performed`,
+  next as given or +90 days for every type.
+- **External vendor:** `technicianId: null` means external vendor;
+  maintenance list/create and issue-detail records now carry
+  `performedBy` (technician name or `"External vendor"`).
+- **Settings public:** `/settings/public` also returns `timezone`
+  and `aiSummaryEnabled`. Asset name/location are whitespace-
+  normalized on create/update; category stays a closed enum.
+  Seed backfills `ASSET_CREATED` history for seeded assets.
+
 ## Next
 
 Owner steps: apply patch on laptop, attach AI key, test, commit,

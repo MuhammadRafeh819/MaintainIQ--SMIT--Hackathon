@@ -2,7 +2,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, CalendarClock, MapPin, TriangleAlert, Wrench } from 'lucide-react';
 import { api } from '../../lib/api.js';
-import { formatDate, labelize } from '../../lib/constants.js';
+import { formatDate, labelize, pluralize } from '../../lib/constants.js';
+import { usePublicSettings } from '../../lib/useSettings.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 
 // The QR landing page: mobile-first, no login, safe information only.
@@ -14,6 +15,12 @@ export default function PublicAssetPage() {
     queryFn: () => api.get(`/public/assets/${publicId}`),
     retry: false,
   });
+  // ALL hooks must run before any early return. This settings query
+  // used to sit after the pending/error returns: on a cold QR scan
+  // (pending first) React saw fewer hooks than on the success render
+  // and crashed to a blank page. Cached in-app navigation skipped
+  // pending, which is why it only broke on cold load.
+  const org = usePublicSettings();
 
   if (query.isPending) {
     return (
@@ -23,7 +30,9 @@ export default function PublicAssetPage() {
     );
   }
 
-  if (query.isError) {
+  // Invalid/unknown publicId (404) or an empty payload both land on
+  // the same not-found state — never a crash or blank page.
+  if (query.isError || !query.data?.asset) {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-5 text-center">
         <TriangleAlert size={40} className="text-warning" />
@@ -36,16 +45,14 @@ export default function PublicAssetPage() {
     );
   }
 
-  const org = useQuery({
-    queryKey: ['settings-public'],
-    queryFn: () => api.get('/settings/public'),
-  });
   const asset = query.data.asset;
   const retired = asset.status === 'RETIRED';
   const outOfService = asset.status === 'OUT_OF_SERVICE';
 
   return (
-    <div className="mx-auto min-h-screen max-w-md px-5 pt-8 pb-28">
+    // pb-40 clears the fixed sticky Report bar (gradient + button)
+    // so the open-report text below the card is never hidden.
+    <div className="mx-auto min-h-screen max-w-md px-5 pt-8 pb-40">
       <div className="flex items-center gap-2.5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-950 text-white">
           <Wrench size={18} />
@@ -136,7 +143,7 @@ export default function PublicAssetPage() {
 
       <p className="mt-4 text-center text-xs text-muted">
         {asset._count?.issues > 0
-          ? `${asset._count.issues} open report${asset._count.issues === 1 ? '' : 's'} for this asset — the team may already be on it.`
+          ? `${pluralize(asset._count.issues, 'open report')} for this asset — the team may already be on it.`
           : 'Something wrong with this asset? Report it and the maintenance team will be notified.'}
       </p>
 

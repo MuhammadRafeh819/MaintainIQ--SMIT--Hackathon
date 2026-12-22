@@ -16,7 +16,7 @@ export async function getSummary(user) {
     issueStatusRows,
     issuePriorityRows,
     issueCategoryRows,
-    criticalUnassigned,
+    unassignedOpen,
     overdueAssets,
     dueSoonCount,
     recentActivity,
@@ -34,14 +34,15 @@ export async function getSummary(user) {
       _count: { _all: true },
     }),
     prisma.issue.groupBy({ by: ['category'], _count: { _all: true } }),
+    // Needs decision: ALL unassigned open issues, any priority —
+    // a medium issue nobody owns still needs an admin decision.
+    // Sorted (priority, then oldest) and capped below.
     prisma.issue.findMany({
       where: {
         status: { in: OPEN_ISSUE_STATUSES },
         assignedToId: null,
-        priority: { in: ['HIGH', 'CRITICAL'] },
       },
       orderBy: { createdAt: 'asc' },
-      take: 5,
       include: {
         asset: { select: { id: true, code: true, name: true, location: true } },
       },
@@ -101,16 +102,24 @@ export async function getSummary(user) {
     (sum, status) => sum + (issuesByStatus[status] || 0),
     0,
   );
-  const unassigned = await prisma.issue.count({
-    where: { status: { in: OPEN_ISSUE_STATUSES }, assignedToId: null },
-  });
-  const criticalUnassignedCount = await prisma.issue.count({
-    where: {
-      status: { in: OPEN_ISSUE_STATUSES },
-      assignedToId: null,
-      priority: { in: ['HIGH', 'CRITICAL'] },
-    },
-  });
+  // Priority rank sort in JS: critical first, oldest first within a
+  // priority. (Explicit rank, not DB enum ordering.)
+  const PRIORITY_RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+  const needsDecisionAll = [...unassignedOpen].sort(
+    (a, b) =>
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+      a.createdAt - b.createdAt,
+  );
+  const needsDecision = needsDecisionAll.slice(0, 10);
+  const needsDecisionTotal = needsDecisionAll.length;
+  // Back-compat fields keep their old HIGH/CRITICAL-only meaning.
+  const criticalUnassigned = needsDecisionAll
+    .filter((i) => ['HIGH', 'CRITICAL'].includes(i.priority))
+    .slice(0, 5);
+  const criticalUnassignedCount = needsDecisionAll.filter((i) =>
+    ['HIGH', 'CRITICAL'].includes(i.priority),
+  ).length;
+  const unassigned = needsDecisionTotal;
   const overdueCount = await prisma.asset.count({
     where: { status: { not: 'RETIRED' }, nextServiceDate: { lt: today } },
   });
@@ -206,6 +215,8 @@ export async function getSummary(user) {
     openByPriority: groupCount(issuePriorityRows, 'priority'),
     issuesByCategory: groupCount(issueCategoryRows, 'category'),
     criticalUnassigned,
+    needsDecision,
+    needsDecisionTotal,
     overdueAssets,
     recentIssues,
     recentActivity: recentActivity.map((event) => ({

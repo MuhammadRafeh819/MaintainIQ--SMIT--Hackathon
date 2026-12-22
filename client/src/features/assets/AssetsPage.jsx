@@ -10,6 +10,7 @@ import {
   ASSET_STATUSES,
   formatDate,
   labelize,
+  pluralize,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
 import StatusPill from '../../components/shared/StatusPill.jsx';
@@ -47,7 +48,21 @@ export default function AssetsPage() {
   });
   const assets = assetsQuery.data?.assets || [];
   const summary = assetsQuery.data?.summary;
-  const locations = assetsQuery.data?.locations || [];
+  // Trim/collapse/case-insensitively dedupe so junk variants
+  // ("Room 12", " room  12 ") don't multiply in the filter.
+  const locations = (() => {
+    const seen = new Set();
+    const out = [];
+    for (const raw of assetsQuery.data?.locations || []) {
+      const name = String(raw).trim().replace(/\s+/g, ' ');
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  })();
   const hasFilters = search || status || category || location || condition;
 
   const clearFilters = () => {
@@ -74,7 +89,7 @@ export default function AssetsPage() {
           <h1 className="text-2xl font-bold">Assets</h1>
           <p className="mt-1 text-sm text-muted">
             {summary
-              ? `${summary.total} assets · ${summary.operational} operational · ${summary.overdue} service overdue`
+              ? `${pluralize(summary.total, 'asset')} · ${summary.operational} operational · ${summary.overdue} service overdue`
               : 'Loading register…'}
           </p>
         </div>
@@ -212,11 +227,11 @@ export default function AssetsPage() {
         {assets.length > 0 && (
           <>
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-left text-sm">
+              <table className="w-full min-w-[760px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs tracking-wide text-muted uppercase">
                     <th className="px-5 py-3 font-medium">Select</th>
-                    <th className="px-3 py-3 font-medium">Asset</th>
+                    <th className="min-w-48 px-3 py-3 font-medium">Asset</th>
                     <th className="px-3 py-3 font-medium">Status</th>
                     <th className="px-3 py-3 font-medium">Location</th>
                     <th className="px-3 py-3 font-medium">Condition</th>
@@ -247,23 +262,23 @@ export default function AssetsPage() {
                             aria-label={`Select ${asset.code} for QR labels`}
                           />
                         </td>
-                        <td className="px-3 py-3.5">
-                          <p className="font-medium">{asset.name}</p>
+                        <td className="min-w-48 px-3 py-3.5">
+                          <p className="font-medium break-words">{asset.name}</p>
                           <p className="font-mono text-xs text-muted">
                             {asset.code}
                           </p>
                         </td>
-                        <td className="px-3 py-3.5">
+                        <td className="px-3 py-3.5 whitespace-nowrap">
                           <StatusPill status={asset.status} />
                         </td>
-                        <td className="px-3 py-3.5 text-muted">
+                        <td className="min-w-32 px-3 py-3.5 break-words text-muted">
                           {asset.location}
                         </td>
-                        <td className="px-3 py-3.5 text-muted">
+                        <td className="px-3 py-3.5 whitespace-nowrap text-muted">
                           {labelize(asset.condition)}
                         </td>
                         <td
-                          className={`px-3 py-3.5 ${overdue ? 'font-semibold text-red-600' : 'text-muted'}`}
+                          className={`px-3 py-3.5 whitespace-nowrap ${overdue ? 'font-semibold text-red-600' : 'text-muted'}`}
                         >
                           {nextServiceLabel(asset)}
                         </td>
@@ -311,7 +326,10 @@ export default function AssetsPage() {
             </div>
             <p className="border-t border-border px-5 py-3 text-xs text-muted">
               Showing {assets.length} of{' '}
-              {assetsQuery.data?.pagination.total ?? assets.length} assets
+              {pluralize(
+                assetsQuery.data?.pagination.total ?? assets.length,
+                'asset',
+              )}
             </p>
           </>
         )}

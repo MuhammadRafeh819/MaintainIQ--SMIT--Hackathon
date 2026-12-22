@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, LayoutGrid, List, Wrench } from 'lucide-react';
 import { api } from '../../lib/api.js';
-import { formatDate } from '../../lib/constants.js';
+import { formatDate, pluralize } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import { Segmented } from '../../components/ui/segmented.jsx';
 import MaintenanceDrawer from './MaintenanceDrawer.jsx';
@@ -30,16 +30,18 @@ export default function SchedulePage() {
     queryFn: () => api.get('/maintenance/schedule'),
   });
   const items = query.data?.items || [];
-  const summary = query.data?.summary || { overdue: 0, dueSoon: 0, upcoming: 0 };
 
   const due30 = items.filter(
     (i) => i.dueState !== 'OVERDUE' && i.daysUntil <= 30,
   );
   const groups = [
     { key: 'OVERDUE', title: 'Overdue', items: items.filter((i) => i.dueState === 'OVERDUE') },
-    { key: 'DUE30', title: 'Due in next 30 days', items: due30 },
+    { key: 'DUE30', title: 'Due in 30 days', items: due30 },
     { key: 'UPCOMING', title: 'Upcoming', items: items.filter((i) => i.dueState === 'UPCOMING' && i.daysUntil > 30) },
   ];
+  // Counts are the group list lengths themselves, so the cards/header can
+  // never disagree with the lists below (no separate summary numbers).
+  const [overdueGroup, due30Group, upcomingGroup] = groups;
   const now = new Date();
   const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const firstWeekday = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
@@ -50,7 +52,8 @@ export default function SchedulePage() {
         <div>
           <h1 className="text-2xl font-bold">Maintenance schedule</h1>
           <p className="mt-1 text-sm text-muted">
-            {summary.overdue} overdue · {due30.length} due in next 30 days
+            {overdueGroup.items.length} overdue · {due30Group.items.length}{' '}
+            due in 30 days
           </p>
         </div>
         <Segmented
@@ -66,15 +69,15 @@ export default function SchedulePage() {
 
       <div className="mt-6 grid grid-cols-3 gap-4">
         <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-          <p className="text-2xl font-bold text-red-700">{summary.overdue}</p>
+          <p className="text-2xl font-bold text-red-700">{overdueGroup.items.length}</p>
           <p className="text-sm text-red-700">Overdue</p>
         </div>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <p className="text-2xl font-bold text-amber-700">{due30.length}</p>
+          <p className="text-2xl font-bold text-amber-700">{due30Group.items.length}</p>
           <p className="text-sm text-amber-700">Due in 30 days</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-2xl font-bold">{summary.upcoming}</p>
+          <p className="text-2xl font-bold">{upcomingGroup.items.length}</p>
           <p className="text-sm text-muted">Upcoming</p>
         </div>
       </div>
@@ -166,7 +169,7 @@ export default function SchedulePage() {
               <h2 className="font-semibold">
                 {group.title}{' '}
                 <span className="text-sm font-normal text-muted">
-                  · {group.items.length} assets
+                  · {pluralize(group.items.length, 'asset')}
                 </span>
               </h2>
               <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">

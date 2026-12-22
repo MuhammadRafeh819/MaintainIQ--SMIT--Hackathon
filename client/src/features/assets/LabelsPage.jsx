@@ -3,20 +3,24 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { api } from '../../lib/api.js';
+import { pluralize } from '../../lib/constants.js';
+import { usePublicSettings } from '../../lib/useSettings.js';
 import { publicAssetUrl, useQrDataUrl } from '../../components/shared/QrCard.jsx';
 import { Segmented } from '../../components/ui/segmented.jsx';
 
-function Label({ asset, orgName, large }) {
+function Label({ asset, orgName, large, dense }) {
   const qr = useQrDataUrl(publicAssetUrl(asset.publicId), 320);
   return (
     <div
-      className={`grid grid-cols-[1fr_auto] gap-4 rounded-lg border border-dashed border-gray-300 bg-white ${large ? 'p-8' : 'p-4'}`}
+      className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded-lg border border-dashed border-gray-300 bg-white ${large ? 'p-8' : dense ? 'p-3' : 'p-4'}`}
     >
-      <div>
+      <div className="min-w-0">
         <p className="text-[11px] font-bold tracking-[2px] text-brand-700 uppercase">
           {orgName}
         </p>
-        <p className={`mt-1 leading-snug font-bold ${large ? 'text-3xl' : 'text-lg'}`}>
+        <p
+          className={`mt-1 leading-snug font-bold break-words ${large ? 'text-3xl' : dense ? 'text-base' : 'text-lg'}`}
+        >
           {asset.name}
         </p>
         <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -28,12 +32,20 @@ function Label({ asset, orgName, large }) {
           Category: {asset.category}
         </p>
       </div>
-      <div className="text-center">
+      <div className="shrink-0 text-center">
         {qr && (
+          // QR must stay perfectly square or scanners struggle. Fixed
+          // h+w distorted at 12/page: preflight max-width:100% squeezed
+          // the width while h-28 held the height. Width + aspect-square
+          // + h-auto scales both sides together; object-contain is a
+          // second guard. (LabelsPage renders its own QR img, so this
+          // is fixable here without touching QrCard.jsx.)
           <img
             src={qr}
             alt={`QR for ${asset.code}`}
-            className={large ? 'h-48 w-48' : 'h-28 w-28'}
+            className={`mx-auto aspect-square h-auto max-w-full object-contain ${
+              large ? 'w-48' : dense ? 'w-20 sm:w-24' : 'w-28'
+            }`}
           />
         )}
         <p className="mt-1 text-[11px] font-medium text-muted">
@@ -54,10 +66,7 @@ export default function LabelsPage() {
     queryFn: () =>
       api.get(ids ? `/assets?ids=${ids}&limit=100` : '/assets?limit=100'),
   });
-  const org = useQuery({
-    queryKey: ['settings-public'],
-    queryFn: () => api.get('/settings/public'),
-  });
+  const org = usePublicSettings();
   const assets = query.data?.assets || [];
   const orgName = org.data?.organisationName || 'SMIT Campus, Karachi';
 
@@ -94,8 +103,8 @@ export default function LabelsPage() {
       <h1 className="mt-4 text-2xl font-bold print:hidden">QR Label Print Sheet</h1>
       <p className="mt-1 text-sm text-muted print:hidden">
         Bulk labels — print on A4 sticker paper, cut, stick. Sheet 1 of{' '}
-        {Math.max(1, Math.ceil(assets.length / perPage))} · {assets.length}{' '}
-        labels
+        {Math.max(1, Math.ceil(assets.length / perPage))} ·{' '}
+        {pluralize(assets.length, 'label')}
       </p>
 
       <div className="mt-6 rounded-xl border border-border bg-card p-5 print:border-0 print:p-0">
@@ -133,6 +142,7 @@ export default function LabelsPage() {
               asset={asset}
               orgName={orgName}
               large={perPage === 1}
+              dense={perPage === 12}
             />
           ))}
         </div>

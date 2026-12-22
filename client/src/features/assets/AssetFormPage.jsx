@@ -26,7 +26,9 @@ const schema = z
       .toUpperCase()
       .regex(/^[A-Z0-9-]*$/, 'Letters, numbers and dashes only')
       .optional(),
-    category: z.enum(ASSET_CATEGORIES),
+    // Options come from settings when available (fallback: ASSET_CATEGORIES),
+    // so accept any non-empty category string here; server validates.
+    category: z.string().trim().min(1, 'Category is required'),
     location: z.string().trim().min(1, 'Building / area is required'),
     model: z.string().trim().max(120).optional(),
     serialNumber: z.string().trim().max(120).optional(),
@@ -98,10 +100,39 @@ export default function AssetFormPage() {
     queryKey: ['technicians'],
     queryFn: () => api.get('/users/technicians'),
   });
-  const org = useQuery({
-    queryKey: ['settings-public'],
-    queryFn: () => api.get('/settings/public'),
+  // Admin settings carry categories + locations; fall back to the public
+  // subset (org name only) if the admin endpoint is unavailable.
+  const settingsQuery = useQuery({
+    queryKey: ['asset-form-settings'],
+    queryFn: async () => {
+      try {
+        return await api.get('/settings');
+      } catch {
+        return api.get('/settings/public');
+      }
+    },
   });
+  const settingsCategories = (settingsQuery.data?.categories || [])
+    .map((c) => (typeof c === 'string' ? c : c?.name))
+    .filter(Boolean);
+  const categoryOptions = settingsCategories.length
+    ? settingsCategories
+    : ASSET_CATEGORIES;
+  const locationOptions = (() => {
+    const seen = new Set();
+    const out = [];
+    for (const loc of settingsQuery.data?.locations || []) {
+      const name = (typeof loc === 'string' ? loc : loc?.name || '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  })();
 
   const {
     register,
@@ -138,12 +169,27 @@ export default function AssetFormPage() {
   const mutation = useMutation({
     mutationFn: (payload) =>
       isEdit ? api.patch(`/assets/${id}`, payload) : api.post('/assets', payload),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       toast.success(
         isEdit ? 'Asset updated' : 'Asset registered — QR is ready',
       );
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
-      queryClient.invalidateQueries({ queryKey: ['asset'] });
+      // Await the refetch before navigating: invalidating ['asset'] alone
+      // only marks ['asset', id] stale, and with staleTime the detail page
+      // mounts showing the cached (stale) model while it refetches.
+      // refetchType:'all' also refetches the inactive detail query.
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['asset', data.asset.id],
+          refetchType: 'all',
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['asset-history', data.asset.id],
+          refetchType: 'all',
+        }),
+        queryClient.invalidateQueries({ queryKey: ['assets'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['schedule'] }),
+      ]);
       navigate(`/assets/${data.asset.id}`);
     },
     onError: (err) => {
@@ -160,6 +206,7 @@ export default function AssetFormPage() {
   const onSubmit = (values) => {
     mutation.mutate({
       ...values,
+      location: values.location.trim().replace(/\s+/g, ' '),
       code: isEdit || !values.code ? undefined : values.code,
       model: values.model || undefined,
       serialNumber: values.serialNumber || undefined,
@@ -209,7 +256,9 @@ export default function AssetFormPage() {
         {isEdit ? `Edit ${asset?.name || 'asset'}` : 'Register new asset'}
       </h1>
       <p className="mt-1 text-sm text-muted">
-        QR code and public page are created automatically on save.
+        {isEdit
+          ? 'Asset code and QR link stay locked — edits update the details and write a history entry.'
+          : 'QR code and public page are created automatically on save.'}
       </p>
 
       <form
@@ -232,7 +281,12 @@ export default function AssetFormPage() {
                   <AppSelect
                     value={field.value}
                     onValueChange={field.onChange}
-                    options={ASSET_CATEGORIES.map((c) => ({
+                    options={[
+                      ...new Set([
+                        ...(field.value ? [field.value] : []),
+                        ...categoryOptions,
+                      ]),
+                    ].map((c) => ({
                       value: c,
                       label: c,
                     }))}
@@ -278,7 +332,21 @@ export default function AssetFormPage() {
 
           <Section title="2 · Location">
             <div>
-              <FloatingInput label="Building / area *" {...register('location')} />
+              <FloatingInput
+                label="Building / area *"
+                list="asset-location-options"
+                {...register('location')}
+              />
+              <datalist id="asset-location-options">
+                {locationOptions.map((loc) => (
+                  <option key={loc} value={loc} />
+                ))}
+              </datalist>
+              {locationOptions.length > 0 && !errors.location && (
+                <p className="mt-1 text-xs text-muted">
+                  Pick an existing location or type a new one.
+                </p>
+              )}
               {errors.location && (
                 <p className="mt-1 text-xs text-danger">{errors.location.message}</p>
               )}
@@ -386,7 +454,9 @@ export default function AssetFormPage() {
             </p>
             <div className="mt-4 rounded-lg border border-dashed border-border p-4">
               <p className="text-[11px] font-bold tracking-widest text-brand-700 uppercase">
-                {org.data?.organisationName || 'SMIT Campus, Karachi'}
+                {settingsQuery.data?.settings?.organisationName ||
+                  settingsQuery.data?.organisationName ||
+                  'SMIT Campus, Karachi'}
               </p>
               <div className="mt-2 flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -396,7 +466,13 @@ export default function AssetFormPage() {
                     {location || 'Location'}
                   </p>
                 </div>
-                {qr && <img src={qr} alt="QR preview" className="h-24 w-24" />}
+                {qr && (
+                  <img
+                    src={qr}
+                    alt="QR preview"
+                    className="aspect-square h-24 w-24 object-contain"
+                  />
+                )}
               </div>
               <p className="mt-2 text-center text-xs font-medium">
                 Scan to report an issue

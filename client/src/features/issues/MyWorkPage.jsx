@@ -4,7 +4,7 @@ import { CircleCheck, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { timeAgo } from '../../lib/constants.js';
+import { pluralize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import PriorityPill from '../../components/shared/PriorityPill.jsx';
 
@@ -32,10 +32,22 @@ export default function MyWorkPage() {
   const transition = useMutation({
     mutationFn: ({ id, status }) =>
       api.post(`/issues/${id}/transition`, { status }),
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
       toast.success('Status updated');
-      queryClient.invalidateQueries({ queryKey: ['my-work'] });
-      queryClient.invalidateQueries({ queryKey: ['issues'] });
+      for (const key of [
+        ['my-work'],
+        ['issues'],
+        ['issue', id],
+        ['dashboard-summary'],
+        ['assets'],
+        ['asset'],
+        ['asset-history'],
+        ['maintenance'],
+        ['schedule'],
+        ['analytics'],
+      ]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
     },
     onError: (err) => toast.error(err.message),
   });
@@ -69,7 +81,7 @@ export default function MyWorkPage() {
       hint:
         stats.avgResolutionDays !== null &&
         stats.avgResolutionDays !== undefined
-          ? `Avg. ${stats.avgResolutionDays} days`
+          ? `Avg. ${pluralize(stats.avgResolutionDays, 'day')}`
           : 'No resolutions yet',
     },
     {
@@ -84,8 +96,8 @@ export default function MyWorkPage() {
     <div className="mx-auto max-w-4xl px-6 py-8">
       <h1 className="text-2xl font-bold">Assalam-o-Alaikum, {firstName}</h1>
       <p className="mt-1 text-sm text-muted">
-        {today} · {issues.length} jobs assigned · {stats.critical ?? 0}{' '}
-        critical
+        {today} · {pluralize(issues.length, 'job')} assigned ·{' '}
+        {stats.critical ?? 0} critical
       </p>
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">

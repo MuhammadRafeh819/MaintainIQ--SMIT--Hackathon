@@ -4,7 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, ClipboardList, HeartPulse, Pencil, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
+import {
+  formatDate,
+  formatMoney,
+  labelize,
+  pluralize,
+  timeAgo,
+} from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import QrCard from '../../components/shared/QrCard.jsx';
 import MaintenanceDrawer from '../maintenance/MaintenanceDrawer.jsx';
@@ -60,8 +66,16 @@ export default function AssetDetailPage() {
       api.patch(`/issues/${issueId}/assign`, { assignedToId }),
     onSuccess: () => {
       toast.success('Technician assigned');
-      queryClient.invalidateQueries({ queryKey: ['asset-issues', id] });
-      queryClient.invalidateQueries({ queryKey: ['issues'] });
+      for (const key of [
+        ['issues'],
+        ['dashboard-summary'],
+        ['asset-issues', id],
+        ['asset', id],
+        ['my-work'],
+        ['users'],
+      ]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
     },
     onError: (err) => toast.error(err.message),
   });
@@ -70,9 +84,15 @@ export default function AssetDetailPage() {
     onSuccess: () => {
       toast.success('Asset retired — history preserved');
       setRetireOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['asset', id] });
-      queryClient.invalidateQueries({ queryKey: ['asset-history', id] });
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
+      for (const key of [
+        ['assets'],
+        ['asset', id],
+        ['asset-history', id],
+        ['dashboard-summary'],
+        ['schedule'],
+      ]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
     },
   });
 
@@ -180,8 +200,8 @@ export default function AssetDetailPage() {
             value: formatDate(asset.nextServiceDate) || '—',
             hint: asset.nextServiceDate
               ? new Date(asset.nextServiceDate) < new Date()
-                ? `Overdue by ${Math.abs(Math.floor((new Date(asset.nextServiceDate) - Date.now()) / 86400000))} days`
-                : `In ${Math.ceil((new Date(asset.nextServiceDate) - Date.now()) / 86400000)} days`
+                ? `Overdue by ${pluralize(Math.abs(Math.floor((new Date(asset.nextServiceDate) - Date.now()) / 86400000)), 'day')}`
+                : `In ${pluralize(Math.ceil((new Date(asset.nextServiceDate) - Date.now()) / 86400000), 'day')}`
               : 'Not scheduled',
           },
         ].map(({ icon: Icon, label, value, hint }) => (
@@ -228,10 +248,10 @@ export default function AssetDetailPage() {
                     </Link>
                     <PriorityPill priority={issue.priority} />
                     {user?.role === 'ADMIN' && !issue.assignedTo && (
-                      <div className="w-44">
+                      <div className="w-48">
                         <AppSelect
                           value=""
-                          placeholder={assign.isPending ? 'Assigning…' : 'Assign'}
+                          placeholder={assign.isPending ? 'Assigning…' : 'Assign technician'}
                           disabled={assign.isPending}
                           onValueChange={(assignedToId) =>
                             assign.mutate({ issueId: issue.id, assignedToId })
@@ -256,8 +276,10 @@ export default function AssetDetailPage() {
               <p className="mt-2 text-sm text-violet-900">
                 This asset has had{' '}
                 <strong>
-                  {stats.repeatCategory.count} {stats.repeatCategory.category}{' '}
-                  issues
+                  {pluralize(
+                    stats.repeatCategory.count,
+                    `${stats.repeatCategory.category} issue`,
+                  )}
                 </strong>{' '}
                 recorded. The pattern suggests a root-cause check at the next
                 service instead of another temporary fix.
@@ -286,9 +308,30 @@ export default function AssetDetailPage() {
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold">Permanent history</h3>
-              <span className="text-xs text-muted">Not editable · {history.length} events</span>
+              <span className="text-xs text-muted">
+                Not editable
+                {historyQuery.isSuccess
+                  ? ` · ${pluralize(history.length, 'event')}`
+                  : ''}
+              </span>
             </div>
-            {history.length === 0 ? (
+            {historyQuery.isPending ? (
+              <div className="mt-4 space-y-3" aria-label="Loading history">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-8 animate-pulse rounded-lg bg-surface" />
+                ))}
+              </div>
+            ) : historyQuery.isError ? (
+              <div className="mt-4">
+                <p className="text-sm text-danger">Could not load history.</p>
+                <button
+                  onClick={() => historyQuery.refetch()}
+                  className="mt-2 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : history.length === 0 ? (
               <p className="mt-4 text-sm text-muted">No history recorded yet.</p>
             ) : (
               <ol className="mt-4 space-y-0">
@@ -371,8 +414,11 @@ export default function AssetDetailPage() {
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
                       {formatDate(record.performedAt)}
-                      {record.technician && ` · ${record.technician.name}`}
-                      {record.cost && ` · PKR ${Number(record.cost).toLocaleString()}`}
+                      {(record.performedBy || record.technician?.name) &&
+                        ` · ${record.performedBy || record.technician.name}`}
+                      {record.cost != null &&
+                        Number(record.cost) > 0 &&
+                        ` · ${formatMoney(record.cost)}`}
                       {record.partsUsed && ` · Parts: ${record.partsUsed}`}
                     </p>
                     {record.description && (
@@ -408,7 +454,7 @@ export default function AssetDetailPage() {
                 label="Total maintenance cost"
                 value={
                   stats.totalMaintenanceCost !== undefined
-                    ? `PKR ${stats.totalMaintenanceCost.toLocaleString()}`
+                    ? formatMoney(stats.totalMaintenanceCost)
                     : '—'
                 }
               />
@@ -425,7 +471,7 @@ export default function AssetDetailPage() {
                 value={
                   stats.avgResolutionDays !== null &&
                   stats.avgResolutionDays !== undefined
-                    ? `${stats.avgResolutionDays} days`
+                    ? pluralize(stats.avgResolutionDays, 'day')
                     : '—'
                 }
               />

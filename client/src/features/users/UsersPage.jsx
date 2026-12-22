@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, MailPlus, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { formatDate, labelize } from '../../lib/constants.js';
+import { formatDate, labelize, pluralize } from '../../lib/constants.js';
 import {
   ConfirmDialog,
   Dialog,
@@ -32,7 +32,9 @@ function InviteDrawer({ onClose }) {
     onSuccess: (data) => {
       toast.success('Invite created');
       setInviteLink(`${window.location.origin}${data.invitePath}`);
-      queryClient.invalidateQueries({ queryKey: ['invites'] });
+      for (const key of [['users'], ['technicians'], ['invites']]) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
     },
     onError: (err) =>
       setError(err.fields ? Object.values(err.fields).join(' ') : err.message),
@@ -181,8 +183,9 @@ export default function UsersPage() {
   });
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['users'] });
-    queryClient.invalidateQueries({ queryKey: ['technicians'] });
+    for (const key of [['users'], ['technicians'], ['invites']]) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
     setActionError('');
   };
   const onError = (err) => setActionError(err.message);
@@ -198,7 +201,7 @@ export default function UsersPage() {
   });
   const revokeInvite = useMutation({
     mutationFn: (id) => api.delete(`/auth/invites/${id}`),
-    onSuccess: () => { toast.success('Invite revoked'); queryClient.invalidateQueries({ queryKey: ['invites'] }); },
+    onSuccess: () => { toast.success('Invite revoked'); invalidate(); },
     onError,
   });
 
@@ -211,8 +214,8 @@ export default function UsersPage() {
         <div>
           <h1 className="text-2xl font-bold">Users & technicians</h1>
           <p className="mt-1 text-sm text-muted">
-            {users.filter((u) => u.isActive).length} active · {invites.length}{' '}
-            invite{invites.length === 1 ? '' : 's'} pending
+            {users.filter((u) => u.isActive).length} active ·{' '}
+            {pluralize(invites.length, 'invite')} pending
           </p>
         </div>
         <button
@@ -249,90 +252,115 @@ export default function UsersPage() {
             ))}
           </div>
         )}
-        <div className="divide-y divide-border/60">
-          {users.map((user) => {
-            const initials = user.name
-              .split(' ')
-              .map((p) => p[0])
-              .slice(0, 2)
-              .join('')
-              .toUpperCase();
-            const isMe = user.id === me?.id;
-            return (
-              <div
-                key={user.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-navy-950 text-xs font-bold text-white">
-                    {initials}
-                  </span>
-                  <div>
-                    <p className="font-medium">
-                      {user.name}
-                      {isMe && (
-                        <span className="ml-2 text-xs text-muted">(you)</span>
-                      )}
-                      {!user.isActive && (
-                        <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">
-                          Deactivated
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-sm text-muted">
-                      {user.email}
-                      {user.speciality ? ` · ${user.speciality}` : ''}
-                      {user.role === 'TECHNICIAN'
-                        ? ` · ${user.openJobs ?? 0} open jobs`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <AppSelect
-                    className="w-auto py-2"
-                    value={user.role}
-                    disabled={isMe || updateUser.isPending}
-                    onValueChange={(v) =>
-                      updateUser.mutate({ id: user.id, data: { role: v } })
-                    }
-                    options={[
-                      { value: 'TECHNICIAN', label: 'Technician' },
-                      { value: 'ADMIN', label: 'Admin' },
-                    ]}
-                  />
-                  <button
-                    onClick={() => resetLinkMutation.mutate(user.id)}
-                    disabled={resetLinkMutation.isPending}
-                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700 disabled:opacity-60"
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs tracking-wide text-muted uppercase">
+                <th className="min-w-52 px-5 py-3 font-medium">User</th>
+                <th className="px-3 py-3 font-medium">Speciality</th>
+                <th className="px-3 py-3 font-medium">Open jobs</th>
+                <th className="px-3 py-3 font-medium">Role</th>
+                <th className="px-5 py-3 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => {
+                const initials = user.name
+                  .split(' ')
+                  .map((p) => p[0])
+                  .slice(0, 2)
+                  .join('')
+                  .toUpperCase();
+                const isMe = user.id === me?.id;
+                return (
+                  <tr
+                    key={user.id}
+                    className="border-b border-border/60 last:border-0"
                   >
-                    Reset link
-                  </button>
-                  {!isMe &&
-                    (user.isActive ? (
-                      <button
-                        onClick={() => setDeactivateTarget(user)}
-                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-red-300 hover:text-danger"
-                      >
-                        Deactivate
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() =>
-                          updateUser.mutate({
-                            id: user.id,
-                            data: { isActive: true },
-                          })
+                    <td className="min-w-52 px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-navy-950 text-xs font-bold text-white">
+                          {initials}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-medium break-words">
+                            {user.name}
+                            {isMe && (
+                              <span className="ml-2 text-xs text-muted">
+                                (you)
+                              </span>
+                            )}
+                            {!user.isActive && (
+                              <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-gray-500">
+                                Deactivated
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-sm break-all text-muted">
+                            {user.email}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-4 whitespace-nowrap text-muted">
+                      {user.speciality || '—'}
+                    </td>
+                    <td className="px-3 py-4 whitespace-nowrap text-muted">
+                      {user.role === 'TECHNICIAN'
+                        ? pluralize(user.openJobs ?? 0, 'job')
+                        : '—'}
+                    </td>
+                    <td className="px-3 py-4 whitespace-nowrap">
+                      <AppSelect
+                        className="w-auto py-2"
+                        value={user.role}
+                        disabled={isMe || updateUser.isPending}
+                        onValueChange={(v) =>
+                          updateUser.mutate({ id: user.id, data: { role: v } })
                         }
-                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
-                      >
-                        Reactivate
-                      </button>
-                    ))}
-                </div>
-              </div>
-            );
-          })}
+                        options={[
+                          { value: 'TECHNICIAN', label: 'Technician' },
+                          { value: 'ADMIN', label: 'Admin' },
+                        ]}
+                      />
+                    </td>
+                    <td className="px-5 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => resetLinkMutation.mutate(user.id)}
+                          disabled={resetLinkMutation.isPending}
+                          className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700 disabled:opacity-60"
+                        >
+                          Reset link
+                        </button>
+                        {!isMe &&
+                          (user.isActive ? (
+                            <button
+                              onClick={() => setDeactivateTarget(user)}
+                              className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-red-300 hover:text-danger"
+                            >
+                              Deactivate
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() =>
+                                updateUser.mutate({
+                                  id: user.id,
+                                  data: { isActive: true },
+                                })
+                              }
+                              className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-brand-700 hover:text-brand-700"
+                            >
+                              Reactivate
+                            </button>
+                          ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -395,7 +423,7 @@ export default function UsersPage() {
             ],
           },
           {
-            title: 'Public can',
+            title: 'Public reporter can',
             items: [
               'View safe asset page via QR',
               'Report an issue, track its status',

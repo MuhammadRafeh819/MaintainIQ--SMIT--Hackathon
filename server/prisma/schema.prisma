@@ -175,6 +175,10 @@ model Issue {
   description      String
   category         String
   priority         IssuePriority @default(MEDIUM)
+  // What the reporter themselves picked in the wizard, kept separate
+  // from the final priority (AI/admin may raise or lower priority;
+  // the reporter's own urgency must not be overwritten by that).
+  reporterUrgency  IssuePriority? @map("reporter_urgency")
   status           IssueStatus   @default(REPORTED)
   reporterName     String?       @map("reporter_name")
   reporterType     String?       @map("reporter_type")
