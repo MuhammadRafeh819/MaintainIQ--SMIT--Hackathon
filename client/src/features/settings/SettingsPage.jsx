@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
@@ -90,9 +91,8 @@ export default function SettingsPage() {
           <h2 className="font-semibold">Organisation</h2>
           <div className="mt-4 space-y-4">
             <div>
-              <label className="text-sm font-medium">Organisation name</label>
-              <input
-                className={inputCls}
+              <FloatingInput
+                label="Organisation name"
                 value={form.organisationName}
                 onChange={(e) => set('organisationName', e.target.value)}
               />
@@ -100,23 +100,16 @@ export default function SettingsPage() {
                 Printed at the top of every QR label.
               </p>
             </div>
-            <div>
-              <label className="text-sm font-medium">Support phone</label>
-              <input
-                className={inputCls}
-                value={form.supportPhone || ''}
-                onChange={(e) => set('supportPhone', e.target.value)}
-                placeholder="0300-0000000"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium">Timezone</label>
-              <input
-                className={inputCls}
-                value={form.timezone}
-                onChange={(e) => set('timezone', e.target.value)}
-              />
-            </div>
+            <FloatingInput
+              label="Support phone"
+              value={form.supportPhone || ''}
+              onChange={(e) => set('supportPhone', e.target.value)}
+            />
+            <FloatingInput
+              label="Timezone"
+              value={form.timezone}
+              onChange={(e) => set('timezone', e.target.value)}
+            />
             <div>
               <label className="text-sm font-medium">Public page message</label>
               <textarea
@@ -127,7 +120,10 @@ export default function SettingsPage() {
                 placeholder="Shown on every QR asset page."
               />
             </div>
-            <button
+            <Button
+              loading={save.isPending}
+              loadingLabel="Saving…"
+              className="px-5"
               onClick={() =>
                 save.mutate({
                   organisationName: form.organisationName,
@@ -136,14 +132,9 @@ export default function SettingsPage() {
                   publicMessage: form.publicMessage || null,
                 })
               }
-              disabled={save.isPending}
-              className="flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
             >
-              {save.isPending && (
-                <LoaderCircle size={16} className="animate-spin" />
-              )}
               Save organisation
-            </button>
+            </Button>
           </div>
         </section>
 

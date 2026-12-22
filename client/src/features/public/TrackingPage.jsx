@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
+import { CheckmarkDraw } from '../../components/ui/checkmark-draw.jsx';
+import { Button } from '../../components/ui/button.jsx';
 
 const STEPS = [
   { key: 'reported', label: 'Reported' },
@@ -132,6 +134,20 @@ export default function TrackingPage() {
           Updated {timeAgo(issue.updatedAt)}
         </p>
 
+        {['RESOLVED', 'CLOSED'].includes(issue.status) && (
+          <div className="mt-6 flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3">
+            <CheckmarkDraw size={40} />
+            <div>
+              <p className="text-sm font-semibold text-emerald-800">
+                {issue.status === 'CLOSED' ? 'Closed — shukriya!' : 'Resolved — theek ho gaya!'}
+              </p>
+              <p className="text-xs text-emerald-700">
+                {issue.resolutionNotes || 'Maintenance team ne issue resolve kar diya hai.'}
+              </p>
+            </div>
+          </div>
+        )}
+
         <h2 className="mt-6 text-sm font-semibold">Track progress</h2>
         <ol className="mt-3">
           {STEPS.map((step, i) => (
@@ -197,13 +213,14 @@ export default function TrackingPage() {
               placeholder="Kya hua dobara? (optional)"
               className="mt-3 w-full rounded-lg border border-amber-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-700"
             />
-            <button
+            <Button
+              loading={reopen.isPending}
+              loadingLabel="Reopening…"
               onClick={() => reopen.mutate()}
-              disabled={reopen.isPending}
-              className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              className="mt-3 w-full rounded-xl bg-amber-600 py-3 hover:bg-amber-700"
             >
               Reopen issue
-            </button>
+            </Button>
           </div>
         )}
       </div>

@@ -14,6 +14,10 @@ import {
 import { api } from '../../lib/api.js';
 import { ISSUE_CATEGORIES, labelize } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
+import { CheckmarkDraw } from '../../components/ui/checkmark-draw.jsx';
+import { AnimatePresence, motion } from 'motion/react';
 import PriorityPill from '../../components/shared/PriorityPill.jsx';
 
 // Prototype screen 17: Describe (plain words) -> AI suggestions
@@ -151,9 +155,7 @@ export default function ReportIssuePage() {
     const trackingUrl = `${window.location.origin}${result.trackingPath}`;
     return (
       <div className="mx-auto min-h-screen max-w-md px-5 pt-10 pb-10 text-center">
-        <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-          <Check size={32} />
-        </span>
+        <CheckmarkDraw size={76} className="mx-auto" />
         <h1 className="mt-5 text-2xl font-bold">
           Shukriya! Issue report ho gaya
         </h1>
@@ -301,13 +303,20 @@ export default function ReportIssuePage() {
                 key={option.value}
                 type="button"
                 onClick={() => setSeverity(option.value)}
-                className={`rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition ${
+                className={`relative rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors ${
                   severity === option.value
-                    ? 'border-brand-700 bg-brand-50 text-brand-800'
+                    ? 'border-brand-700 text-brand-800'
                     : 'border-border hover:border-brand-700'
                 }`}
               >
-                {option.label}
+                {severity === option.value && (
+                  <motion.span
+                    layoutId="urgency-pill"
+                    className="absolute inset-0 rounded-lg bg-brand-50"
+                    transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                  />
+                )}
+                <span className="relative z-10">{option.label}</span>
               </button>
             ))}
           </div>
@@ -495,12 +504,10 @@ export default function ReportIssuePage() {
           </p>
           <div className="mt-4 space-y-4">
             <div>
-              <label className="text-sm font-medium">Your name *</label>
-              <input
-                className={inputCls}
+              <FloatingInput
+                label="Your name *"
                 value={reporterName}
                 onChange={(e) => setReporterName(e.target.value)}
-                placeholder="Ms. Fatima"
               />
               {reporterName.trim().length > 0 &&
                 reporterName.trim().length < 2 && (
@@ -517,26 +524,29 @@ export default function ReportIssuePage() {
                     key={type}
                     type="button"
                     onClick={() => setReporterType(type)}
-                    className={`rounded-lg border px-2 py-2.5 text-sm font-medium transition ${
+                    className={`relative rounded-lg border px-2 py-2.5 text-sm font-medium transition-colors ${
                       reporterType === type
-                        ? 'border-brand-700 bg-brand-50 text-brand-800'
+                        ? 'border-brand-700 text-brand-800'
                         : 'border-border hover:border-brand-700'
                     }`}
                   >
-                    {type}
+                    {reporterType === type && (
+                      <motion.span
+                        layoutId="reporter-type-pill"
+                        className="absolute inset-0 rounded-lg bg-brand-50"
+                        transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                      />
+                    )}
+                    <span className="relative z-10">{type}</span>
                   </button>
                 ))}
               </div>
             </div>
             <div>
-              <label className="text-sm font-medium">
-                Mobile or email (for tracking)
-              </label>
-              <input
-                className={inputCls}
+              <FloatingInput
+                label="Mobile or email (for tracking)"
                 value={reporterContact}
                 onChange={(e) => setReporterContact(e.target.value)}
-                placeholder="0300-0000000"
               />
               <p className="mt-1 text-xs text-muted">
                 Optional, but without it you cannot track the issue.
@@ -558,10 +568,16 @@ export default function ReportIssuePage() {
                   }
                 />
               </label>
+              <AnimatePresence initial={false}>
               {files.map((file) => (
-                <p
+                <motion.p
                   key={file.name}
-                  className="mt-2 flex items-center justify-between rounded-lg bg-surface px-3 py-2 text-xs"
+                  layout
+                  initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                  animate={{ opacity: 1, height: 'auto', marginTop: 8 }}
+                  exit={{ opacity: 0, height: 0, marginTop: 0, paddingTop: 0, paddingBottom: 0 }}
+                  transition={{ duration: 0.22, ease: 'easeOut' }}
+                  className="flex items-center justify-between overflow-hidden rounded-lg bg-surface px-3 py-2 text-xs"
                 >
                   {file.name} attached
                   <button
@@ -573,8 +589,9 @@ export default function ReportIssuePage() {
                   >
                     <X size={14} />
                   </button>
-                </p>
+                </motion.p>
               ))}
+              </AnimatePresence>
             </div>
           </div>
           <div className="mt-5 flex gap-2">
@@ -648,16 +665,15 @@ export default function ReportIssuePage() {
             >
               Back
             </button>
-            <button
+            <Button
+              loading={submit.isPending}
+              loadingLabel="Submitting…"
+              disabled={!online}
               onClick={() => submit.mutate()}
-              disabled={submit.isPending || !online}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+              className="flex-1 rounded-xl py-3"
             >
-              {submit.isPending && (
-                <LoaderCircle size={16} className="animate-spin" />
-              )}
               Submit issue
-            </button>
+            </Button>
           </div>
         </div>
       )}

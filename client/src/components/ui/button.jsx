@@ -3,7 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 import { cn } from '../../lib/utils.js';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:pointer-events-none disabled:opacity-60',
+  'relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-lg text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:pointer-events-none disabled:opacity-60',
   {
     variants: {
       variant: {
@@ -24,10 +24,14 @@ const buttonVariants = cva(
   },
 );
 
+// Button to progress: while `loading`, the button keeps its width,
+// swaps to spinner + loadingLabel, and a progress bar sweeps its
+// bottom edge. Callers pass loading={mutation.isPending}.
 export function Button({
   variant,
   size,
   loading = false,
+  loadingLabel,
   className,
   children,
   disabled,
@@ -35,12 +39,24 @@ export function Button({
 }) {
   return (
     <button
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={cn(
+        buttonVariants({ variant, size }),
+        loading && 'btn-loading',
+        className,
+      )}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <LoaderCircle size={16} className="animate-spin" />}
-      {children}
+      {loading ? (
+        <>
+          <LoaderCircle size={16} className="animate-spin" />
+          {loadingLabel || children}
+          <span className="btn-progress-bar" aria-hidden="true" />
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }

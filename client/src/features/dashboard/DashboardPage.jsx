@@ -16,18 +16,19 @@ import { formatDate, labelize, timeAgo } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import PriorityPill, { HealthBar, ageLabel } from '../../components/shared/PriorityPill.jsx';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { AnimatedNumber } from '../../components/ui/animated-number.jsx';
 
 // Action-first dashboard (prototype screen 03): every number is a
 // queue with a next action. No decorative charts — analytics live
 // on their own screen later.
-function Kpi({ icon: Icon, label, value, hint, tone = 'text-brand-700', to }) {
+function Kpi({ icon: Icon, label, value, suffix = '', hint, tone = 'text-brand-700', to }) {
   const body = (
     <div className="rounded-xl border border-border bg-card p-5 transition hover:border-brand-700">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted">{label}</p>
         <Icon size={18} className={tone} />
       </div>
-      <p className="mt-2 text-3xl font-bold">{value}</p>
+      <p className="mt-2 text-3xl font-bold"><AnimatedNumber value={value} suffix={suffix} /></p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
   );
@@ -165,7 +166,8 @@ hint={`${kpis.reportedToday ?? 0} reported today`}
           <Kpi
             icon={ClipboardList}
             label="Assets operational"
-            value={`${operationalPct}%`}
+            value={operationalPct}
+            suffix="%"
             hint={`${kpis.operational} of ${kpis.totalAssets} assets`}
             to="/assets"
           />
@@ -208,7 +210,7 @@ hint={`${kpis.reportedToday ?? 0} reported today`}
                     <div className="w-44">
                       <AppSelect
                         value=""
-                        placeholder="Assign technician"
+                        placeholder={assign.isPending ? 'Assigning…' : 'Assign technician'}
                         disabled={assign.isPending}
                         onValueChange={(assignedToId) =>
                           assign.mutate({ issueId: issue.id, assignedToId })

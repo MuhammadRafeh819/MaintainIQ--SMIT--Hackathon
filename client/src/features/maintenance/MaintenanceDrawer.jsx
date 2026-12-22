@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { labelize } from '../../lib/constants.js';
 import { Sheet } from '../../components/ui/dialog.jsx';
 import { toast } from 'sonner';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { Button } from '../../components/ui/button.jsx';
 
 const TYPES = ['PREVENTIVE', 'CORRECTIVE', 'INSPECTION', 'REPAIR'];
 const inputCls =
@@ -219,16 +220,14 @@ export default function MaintenanceDrawer({ asset, issueId, onClose }) {
             >
               Cancel
             </button>
-            <button
+            <Button
               type="submit"
-              disabled={mutation.isPending}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:opacity-60"
+              loading={mutation.isPending}
+              loadingLabel="Saving…"
+              className="flex-1"
             >
-              {mutation.isPending && (
-                <LoaderCircle size={16} className="animate-spin" />
-              )}
               Save Record
-            </button>
+            </Button>
           </div>
         </form>
     </Sheet>

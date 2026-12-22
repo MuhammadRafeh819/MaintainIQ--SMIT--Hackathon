@@ -4,7 +4,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, Lock } from 'lucide-react';
+import { ArrowLeft, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import {
@@ -13,6 +13,8 @@ import {
   labelize,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
 import { useQrDataUrl } from '../../components/shared/QrCard.jsx';
 
 const schema = z
@@ -216,9 +218,12 @@ export default function AssetFormPage() {
       >
         <div className="space-y-4 lg:col-span-3">
           <Section title="1 · Basic information">
-            <Field label="Asset name *" error={errors.name?.message}>
-              <input className={inputCls} {...register('name')} />
-            </Field>
+            <div>
+              <FloatingInput label="Asset name *" {...register('name')} />
+              {errors.name && (
+                <p className="mt-1 text-xs text-danger">{errors.name.message}</p>
+              )}
+            </div>
             <Field label="Category *" error={errors.category?.message}>
               <Controller
                 control={control}
@@ -272,13 +277,12 @@ export default function AssetFormPage() {
           </Section>
 
           <Section title="2 · Location">
-            <Field label="Building / area *" error={errors.location?.message}>
-              <input
-                className={inputCls}
-                placeholder="Block A — Room 12"
-                {...register('location')}
-              />
-            </Field>
+            <div>
+              <FloatingInput label="Building / area *" {...register('location')} />
+              {errors.location && (
+                <p className="mt-1 text-xs text-danger">{errors.location.message}</p>
+              )}
+            </div>
           </Section>
 
           <Section title="3 · Condition & service">
@@ -351,16 +355,14 @@ export default function AssetFormPage() {
           )}
 
           <div className="flex gap-2">
-            <button
+            <Button
               type="submit"
-              disabled={isSubmitting || mutation.isPending}
-              className="flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+              loading={isSubmitting || mutation.isPending}
+              loadingLabel="Saving…"
+              className="px-5"
             >
-              {(isSubmitting || mutation.isPending) && (
-                <LoaderCircle size={16} className="animate-spin" />
-              )}
               {isEdit ? 'Save changes' : 'Save asset & generate QR'}
-            </button>
+            </Button>
             <Link
               to={isEdit ? `/assets/${id}` : '/assets'}
               className="rounded-lg border border-border bg-card px-5 py-2.5 text-sm font-medium hover:bg-surface"

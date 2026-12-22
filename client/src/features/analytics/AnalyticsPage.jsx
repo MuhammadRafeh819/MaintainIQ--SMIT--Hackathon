@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
-import { AppSelect } from '../../components/ui/select.jsx';
+import { Segmented } from '../../components/ui/segmented.jsx';
+import { AnimatedNumber } from '../../components/ui/animated-number.jsx';
 import { labelize } from '../../lib/constants.js';
 
 const fmtHours = (hours) => {
@@ -69,13 +70,13 @@ export default function AnalyticsPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <AppSelect
+          <Segmented
+            ariaLabel="Analytics range"
             value={days}
-            onValueChange={setDays}
-            className="w-auto"
+            onChange={setDays}
             options={[
-              { value: '30', label: 'Last 30 days' },
-              { value: '90', label: 'Last 90 days' },
+              { value: '30', label: '30 days' },
+              { value: '90', label: '90 days' },
               { value: '365', label: 'This year' },
             ]}
           />
@@ -118,12 +119,14 @@ export default function AnalyticsPage() {
               },
               {
                 label: 'Reopen rate',
-                value: `${data.reopenRate}%`,
+                value: data.reopenRate,
+                suffix: '%',
                 hint: 'Target: under 10%',
               },
               {
                 label: 'Maintenance cost',
-                value: `PKR ${data.maintenanceCost.toLocaleString()}`,
+                value: data.maintenanceCost,
+                prefix: 'PKR ',
                 hint: `${days} days, all categories`,
               },
               {
@@ -137,7 +140,9 @@ export default function AnalyticsPage() {
                 className="rounded-xl border border-border bg-card p-5"
               >
                 <p className="text-sm text-muted">{kpi.label}</p>
-                <p className="mt-2 text-3xl font-bold">{kpi.value}</p>
+                <p className="mt-2 text-3xl font-bold">
+                  <AnimatedNumber value={kpi.value} prefix={kpi.prefix || ''} suffix={kpi.suffix || ''} />
+                </p>
                 <p className="mt-1 text-xs text-muted">{kpi.hint}</p>
               </div>
             ))}

@@ -231,7 +231,7 @@ export default function AssetDetailPage() {
                       <div className="w-44">
                         <AppSelect
                           value=""
-                          placeholder="Assign"
+                          placeholder={assign.isPending ? 'Assigning…' : 'Assign'}
                           disabled={assign.isPending}
                           onValueChange={(assignedToId) =>
                             assign.mutate({ issueId: issue.id, assignedToId })

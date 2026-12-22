@@ -88,9 +88,15 @@ export default function AppShell() {
       <Icon size={18} />
       <span className="flex-1">{label}</span>
       {badge && badges[badge] > 0 && (
-        <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">
+        <motion.span
+          key={badges[badge]}
+          initial={{ scale: 0.4 }}
+          animate={{ scale: 1 }}
+          transition={{ type: 'spring', stiffness: 600, damping: 18 }}
+          className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums"
+        >
           {badges[badge]}
-        </span>
+        </motion.span>
       )}
     </NavLink>
   );

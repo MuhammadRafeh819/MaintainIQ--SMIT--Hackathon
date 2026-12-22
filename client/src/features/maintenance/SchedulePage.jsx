@@ -5,6 +5,7 @@ import { CalendarClock, LayoutGrid, List, Wrench } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { formatDate } from '../../lib/constants.js';
 import StatusPill from '../../components/shared/StatusPill.jsx';
+import { Segmented } from '../../components/ui/segmented.jsx';
 import MaintenanceDrawer from './MaintenanceDrawer.jsx';
 
 const DUE_STYLES = {
@@ -52,22 +53,15 @@ export default function SchedulePage() {
             {summary.overdue} overdue · {due30.length} due in next 30 days
           </p>
         </div>
-        <div className="flex rounded-lg border border-border bg-card p-1">
-          {[
+        <Segmented
+          ariaLabel="Schedule view"
+          value={view}
+          onChange={setView}
+          options={[
             { value: 'list', label: 'List', icon: List },
             { value: 'calendar', label: 'Calendar', icon: LayoutGrid },
-          ].map(({ value, label, icon: Icon }) => (
-            <button
-              key={value}
-              onClick={() => setView(value)}
-              className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
-                view === value ? 'bg-brand-700 text-white' : 'text-muted hover:text-ink'
-              }`}
-            >
-              <Icon size={15} /> {label}
-            </button>
-          ))}
-        </div>
+          ]}
+        />
       </div>
 
       <div className="mt-6 grid grid-cols-3 gap-4">

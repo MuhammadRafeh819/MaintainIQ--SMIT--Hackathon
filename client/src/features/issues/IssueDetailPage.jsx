@@ -13,6 +13,7 @@ import {
   timeAgo,
 } from '../../lib/constants.js';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { Button } from '../../components/ui/button.jsx';
 import { toast } from 'sonner';
 import StatusPill from '../../components/shared/StatusPill.jsx';
 import PriorityPill from '../../components/shared/PriorityPill.jsx';
@@ -471,18 +472,17 @@ export default function IssueDetailPage() {
                     resolved without a maintenance note.
                   </p>
                 )}
-                <button
+                <Button
+                  loading={transition.isPending}
+                  loadingLabel="Resolving…"
+                  disabled={busy && !transition.isPending}
+                  className="px-5"
                   onClick={() => {
                     if (validateRecord()) transition.mutate('RESOLVED');
                   }}
-                  disabled={busy}
-                  className="flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
                 >
-                  {transition.isPending && (
-                    <LoaderCircle size={15} className="animate-spin" />
-                  )}
                   Resolve issue
-                </button>
+                </Button>
               </div>
             </div>
           )}

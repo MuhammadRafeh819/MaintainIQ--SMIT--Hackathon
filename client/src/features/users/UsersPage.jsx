@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, LoaderCircle, MailPlus, Trash2, X } from 'lucide-react';
+import { Check, Copy, MailPlus, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { formatDate, labelize } from '../../lib/constants.js';
@@ -14,6 +14,8 @@ import {
 } from '../../components/ui/dialog.jsx';
 import { toast } from 'sonner';
 import { AppSelect } from '../../components/ui/select.jsx';
+import { Button } from '../../components/ui/button.jsx';
+import { AnimatePresence, motion } from 'motion/react';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
@@ -89,13 +91,20 @@ function InviteDrawer({ onClose }) {
                       key={role}
                       type="button"
                       onClick={() => setForm({ ...form, role })}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition ${
+                      className={`relative rounded-lg border px-3 py-2.5 text-sm font-semibold transition-colors ${
                         form.role === role
-                          ? 'border-brand-700 bg-brand-700 text-white'
+                          ? 'border-brand-700 text-white'
                           : 'border-border hover:border-brand-700'
                       }`}
                     >
-                      {labelize(role)}
+                      {form.role === role && (
+                        <motion.span
+                          layoutId="invite-role-pill"
+                          className="absolute inset-0 rounded-lg bg-brand-700"
+                          transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                        />
+                      )}
+                      <span className="relative z-10">{labelize(role)}</span>
                     </button>
                   ))}
                 </div>
@@ -105,16 +114,15 @@ function InviteDrawer({ onClose }) {
                   {error}
                 </p>
               )}
-              <button
+              <Button
+                loading={mutation.isPending}
+                loadingLabel="Creating invite…"
+                disabled={!form.name || !form.email}
                 onClick={() => mutation.mutate()}
-                disabled={mutation.isPending || !form.name || !form.email}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:opacity-60"
+                className="w-full py-3"
               >
-                {mutation.isPending && (
-                  <LoaderCircle size={16} className="animate-spin" />
-                )}
                 Create Invite Link
-              </button>
+              </Button>
             </>
           ) : (
             <>
@@ -334,10 +342,16 @@ export default function UsersPage() {
             <h2 className="font-semibold">Pending Invites ({invites.length})</h2>
           </div>
           <div className="divide-y divide-border/60">
+            <AnimatePresence initial={false}>
             {invites.map((invite) => (
-              <div
+              <motion.div
                 key={invite.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                layout
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 }}
+                transition={{ duration: 0.24, ease: 'easeOut' }}
+                className="flex flex-wrap items-center justify-between gap-3 overflow-hidden px-5 py-4"
               >
                 <div>
                   <p className="font-medium">{invite.name}</p>
@@ -347,13 +361,15 @@ export default function UsersPage() {
                   </p>
                 </div>
                 <button
+                  disabled={revokeInvite.isPending}
                   onClick={() => revokeInvite.mutate(invite.id)}
                   className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:border-red-300 hover:text-danger"
                 >
                   <Trash2 size={14} /> Revoke
                 </button>
-              </div>
+              </motion.div>
             ))}
+            </AnimatePresence>
           </div>
         </div>
       )}

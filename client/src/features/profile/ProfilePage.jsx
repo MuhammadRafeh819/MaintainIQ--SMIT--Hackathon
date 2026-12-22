@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircle, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
 
 const inputCls =
   'mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20';
@@ -104,14 +106,11 @@ export default function ProfilePage() {
             </div>
           </div>
           <div className="mt-5 space-y-4">
-            <div>
-              <label className="text-sm font-medium">Full name</label>
-              <input
-                className={inputCls}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
+            <FloatingInput
+              label="Full name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
             <div>
               <label className="text-sm font-medium">Work email</label>
               <input className={`${inputCls} bg-surface text-muted`} value={user.email} disabled />
@@ -119,15 +118,11 @@ export default function ProfilePage() {
                 Email changes go through admin.
               </p>
             </div>
-            <div>
-              <label className="text-sm font-medium">Phone</label>
-              <input
-                className={inputCls}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="0300-0000000"
-              />
-            </div>
+            <FloatingInput
+              label="Phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
             <div>
               <label className="text-sm font-medium">Role</label>
               <input
@@ -139,16 +134,15 @@ export default function ProfilePage() {
                 Set by admin invite — not self-editable.
               </p>
             </div>
-            <button
+            <Button
+              loading={save.isPending}
+              loadingLabel="Saving…"
+              disabled={name.trim().length < 2}
+              className="px-5"
               onClick={() => save.mutate({ name, phone: phone || null })}
-              disabled={save.isPending || name.trim().length < 2}
-              className="flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
             >
-              {save.isPending && (
-                <LoaderCircle size={16} className="animate-spin" />
-              )}
               Save profile
-            </button>
+            </Button>
           </div>
         </section>
 

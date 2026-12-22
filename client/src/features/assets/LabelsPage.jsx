@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { publicAssetUrl, useQrDataUrl } from '../../components/shared/QrCard.jsx';
+import { Segmented } from '../../components/ui/segmented.jsx';
 
 function Label({ asset, orgName, large }) {
   const qr = useQrDataUrl(publicAssetUrl(asset.publicId), 320);
@@ -71,23 +72,16 @@ export default function LabelsPage() {
           <ArrowLeft size={16} /> Assets
         </Link>
         <div className="flex gap-2">
-          {[
-            { value: 6, label: '6 per A4 page' },
-            { value: 12, label: '12 per A4 page' },
-            { value: 1, label: 'Single large label' },
-          ].map((option) => (
-            <button
-              key={option.value}
-              onClick={() => setPerPage(option.value)}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
-                perPage === option.value
-                  ? 'border-brand-700 bg-brand-700 text-white'
-                  : 'border-border bg-card hover:border-brand-700'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+          <Segmented
+            ariaLabel="Labels per page"
+            value={perPage}
+            onChange={setPerPage}
+            options={[
+              { value: 6, label: '6 / A4' },
+              { value: 12, label: '12 / A4' },
+              { value: 1, label: 'Single large' },
+            ]}
+          />
           <button
             onClick={() => window.print()}
             className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800"

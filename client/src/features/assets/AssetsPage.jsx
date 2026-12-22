@@ -104,17 +104,17 @@ export default function AssetsPage() {
       </div>
 
       <div className="mt-6 flex flex-wrap gap-3 rounded-xl border border-border bg-card p-4">
-        <div className="relative min-w-56 flex-1">
+        <div className={`search-expand relative min-w-56 flex-1 ${search ? 'is-filled' : ''}`}>
           <Search
             size={16}
-            className="absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+            className="search-icon absolute top-1/2 left-3 -translate-y-1/2 text-muted"
           />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name or code, e.g. ITEQ-RM12…"
-            className="w-full rounded-lg border border-border py-2.5 pr-3 pl-9 text-sm outline-none focus:border-brand-700"
+            className="w-full rounded-lg border border-border py-2.5 pr-3 pl-9 text-sm transition outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20"
           />
         </div>
         <AppSelect

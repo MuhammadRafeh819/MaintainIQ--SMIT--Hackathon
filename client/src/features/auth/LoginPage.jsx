@@ -3,9 +3,10 @@ import { Navigate, useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { LoaderCircle, Wrench } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { PasswordInput } from '../../components/ui/password-input.jsx';
+import { FloatingInput } from '../../components/ui/floating-input.jsx';
+import { Button } from '../../components/ui/button.jsx';
 
 // Same rules as the server schema — frontend validation is for fast
 // feedback, the server re-validates everything (security boundary).
@@ -84,15 +85,11 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-4">
             <div>
-              <label htmlFor="email" className="text-sm font-medium">
-                Email
-              </label>
-              <input
+              <FloatingInput
                 id="email"
+                label="Email"
                 type="email"
                 autoComplete="email"
-                placeholder="admin@maintainiq.local"
-                className="mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20"
                 {...register('email')}
               />
               {errors.email && (
@@ -101,14 +98,11 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="password" className="text-sm font-medium">
-                Password
-              </label>
-              <PasswordInput
+              <FloatingInput
                 id="password"
+                label="Password"
+                type="password"
                 autoComplete="current-password"
-                placeholder="••••••••"
-                className="mt-1.5 w-full rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-700/20"
                 {...register('password')}
               />
               {errors.password && (
@@ -133,14 +127,14 @@ export default function LoginPage() {
               </Link>
             </div>
 
-            <button
+            <Button
               type="submit"
-              disabled={isSubmitting}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:opacity-60"
+              loading={isSubmitting}
+              loadingLabel="Signing in…"
+              className="w-full"
             >
-              {isSubmitting && <LoaderCircle size={16} className="animate-spin" />}
               Sign in
-            </button>
+            </Button>
           </form>
 
           {import.meta.env.DEV && (

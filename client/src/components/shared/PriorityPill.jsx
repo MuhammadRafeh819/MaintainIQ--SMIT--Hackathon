@@ -1,3 +1,4 @@
+import { motion } from 'motion/react';
 import { labelize } from '../../lib/constants.js';
 
 const STYLES = {
@@ -9,11 +10,15 @@ const STYLES = {
 
 export default function PriorityPill({ priority }) {
   return (
-    <span
+    <motion.span
+      key={priority}
+      initial={{ scale: 0.85, opacity: 0.6 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 550, damping: 22 }}
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STYLES[priority] || STYLES.LOW}`}
     >
       {labelize(priority)}
-    </span>
+    </motion.span>
   );
 }
 

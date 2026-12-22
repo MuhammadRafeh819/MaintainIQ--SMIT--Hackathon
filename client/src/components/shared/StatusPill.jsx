@@ -1,3 +1,4 @@
+import { motion } from 'motion/react';
 import { labelize } from '../../lib/constants.js';
 
 // Status = dot + label, never color alone.
@@ -37,11 +38,15 @@ const DOTS = {
 
 export default function StatusPill({ status }) {
   return (
-    <span
+    <motion.span
+      key={status}
+      initial={{ scale: 0.85, opacity: 0.6 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 550, damping: 22 }}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${STYLES[status] || STYLES.RETIRED}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${DOTS[status] || DOTS.RETIRED}`} />
       {labelize(status)}
-    </span>
+    </motion.span>
   );
 }

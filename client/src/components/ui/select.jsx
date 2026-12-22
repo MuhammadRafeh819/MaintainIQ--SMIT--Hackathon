@@ -29,14 +29,14 @@ export function AppSelect({
       >
         <SelectPrimitive.Value placeholder={placeholder} />
         <SelectPrimitive.Icon>
-          <ChevronDown size={15} className="text-muted" />
+          <ChevronDown size={15} className="select-chevron text-muted" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
           position="popper"
           sideOffset={4}
-          className="animate-zoom-in z-[60] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+          className="animate-origin-menu z-[60] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border bg-card shadow-xl"
         >
           <SelectPrimitive.Viewport className="p-1">
             {options.map((option) => (
