@@ -1,1 +1,23 @@
-{"description":"MaintainIQ — AI-powered QR maintenance & asset history platform (React + Express + PostgreSQL rebuild)","engines":{"node":">=20"},"name":"maintainiq","private":true,"scripts":{"build":"npm run build --workspace=client","dev:client":"npm run dev --workspace=client","dev:server":"npm run dev --workspace=server","start":"npm run start --workspace=server"},"version":"2.0.0","workspaces":["client","server"]}
+{
+  "description": "MaintainIQ \u2014 AI-powered QR maintenance & asset history platform (React + Express + PostgreSQL rebuild)",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "maintainiq",
+  "private": true,
+  "scripts": {
+    "build": "npm run build --workspace=client",
+    "dev:client": "npm run dev --workspace=client",
+    "dev:server": "npm run dev --workspace=server",
+    "start": "npm run start --workspace=server",
+    "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev:server\" \"npm run dev:client\""
+  },
+  "version": "2.0.0",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
