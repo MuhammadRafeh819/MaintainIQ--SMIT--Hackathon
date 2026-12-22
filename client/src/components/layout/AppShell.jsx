@@ -9,7 +9,7 @@ const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/assets', label: 'Assets', icon: Package },
   { to: '/issues', label: 'Issues', icon: TriangleAlert },
-  { to: '/my-work', label: 'My Work', icon: ClipboardList },
+  { to: '/my-work', label: 'My Work', icon: ClipboardList, technicianOnly: true },
   { to: '/schedule', label: 'Schedule', icon: CalendarClock },
   { to: '/users', label: 'Users', icon: Users, adminOnly: true },
 ];
@@ -47,7 +47,11 @@ export default function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-4">
-          {NAV.filter((item) => !item.adminOnly || user?.role === 'ADMIN').map(({ to, label, icon: Icon }) => (
+          {NAV.filter(
+          (item) =>
+            (!item.adminOnly || user?.role === 'ADMIN') &&
+            (!item.technicianOnly || user?.role === 'TECHNICIAN'),
+        ).map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -112,7 +116,11 @@ export default function AppShell() {
 
       {/* Mobile bottom navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-navy-950 px-1 py-1.5 md:hidden">
-        {NAV.filter((item) => !item.adminOnly || user?.role === 'ADMIN').map(
+        {NAV.filter(
+          (item) =>
+            (!item.adminOnly || user?.role === 'ADMIN') &&
+            (!item.technicianOnly || user?.role === 'TECHNICIAN'),
+        ).map(
           ({ to, label, icon: Icon }) => (
             <NavLink
               key={to}

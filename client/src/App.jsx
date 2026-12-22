@@ -39,6 +39,14 @@ function ProtectedRoute() {
   return <Outlet />;
 }
 
+function TechnicianRoute() {
+  const { user } = useAuth();
+  if (user?.role !== 'TECHNICIAN') {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <Outlet />;
+}
+
 export default function App() {
   return (
     <>
@@ -81,7 +89,9 @@ export default function App() {
           <Route path="/assets/:id" element={<AssetDetailPage />} />
           <Route path="/issues" element={<IssuesPage />} />
           <Route path="/issues/:id" element={<IssueDetailPage />} />
-          <Route path="/my-work" element={<MyWorkPage />} />
+          <Route element={<TechnicianRoute />}>
+            <Route path="/my-work" element={<MyWorkPage />} />
+          </Route>
           <Route path="/schedule" element={<SchedulePage />} />
           <Route path="/users" element={<UsersPage />} />
         </Route>
