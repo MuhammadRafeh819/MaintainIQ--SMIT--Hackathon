@@ -1,1 +1,27 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"npx prisma generate --schema server/prisma/schema.prisma && npm run build --workspace=client","framework":null,"functions":{"api/index.js":{"includeFiles":"server/prisma/**","maxDuration":30}},"installCommand":"npm install","outputDirectory":"client/dist","rewrites":[{"destination":"/api/index.js","source":"/api/(.*)"},{"destination":"/api/index.js","source":"/uploads/(.*)"},{"destination":"/index.html","source":"/(.*)"}]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npx prisma generate --schema server/prisma/schema.prisma && npm run build --workspace=client",
+  "framework": null,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "server/prisma/**",
+      "maxDuration": 30
+    }
+  },
+  "installCommand": "npm install --include=dev",
+  "outputDirectory": "client/dist",
+  "rewrites": [
+    {
+      "destination": "/api/index.js",
+      "source": "/api/(.*)"
+    },
+    {
+      "destination": "/api/index.js",
+      "source": "/uploads/(.*)"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/(.*)"
+    }
+  ]
+}
